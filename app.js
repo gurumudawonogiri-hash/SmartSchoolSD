@@ -1,3 +1,4 @@
+// =========================================================================
 // 1. KONFIGURASI SUPABASE (WAJIB DIISI URL & ANON KEY PROYEK ANDA)
 // =========================================================================
 const SUPABASE_URL = 'https://irfhbkknldsnzxnrbish.supabase.co';
