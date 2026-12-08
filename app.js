@@ -20,6 +20,47 @@ let selectedMapelKelas = 1;
 let monitorKelasFilter = 'ALL';
 let currentEditSubmitHandler = null;
 
+// State Filter Nilai Per Semester
+let nilaiState = {
+  tahunAjaran: '2026/2027',
+  semester: 'Semester 1 (Ganjil)',
+  mapel: 'Pendidikan Pancasila',
+  kelas: 1
+};
+
+// State Sub-tab Presensi & Mutasi
+let presensiSubTab = 'harian'; // 'harian' | 'mutasi'
+let mutasiBulanFilter = '';
+
+// State Filter Surat Masuk / Keluar
+let suratJenisFilter = 'ALL'; // 'ALL' | 'Surat Masuk' | 'Surat Keluar'
+
+// Cache objek untuk menghindari masalah tanda kutip pada atribut HTML
+const itemCache = {};
+
+const DAFTAR_MAPEL_WALI = [
+  'Pendidikan Pancasila',
+  'Bahasa Indonesia',
+  'Matematika',
+  'IPAS',
+  'Seni Rupa',
+  'Bahasa Inggris',
+  'Bahasa Jawa',
+  'Koding dan Kecerdasan Artifisial'
+];
+
+const DAFTAR_AGAMA = ['Islam', 'Kristen', 'Katolik', 'Hindu', 'Buddha', 'Khonghucu'];
+
+function escapeHtml(str) {
+  if (str === null || str === undefined) return '';
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 function showToast(msg, isError = false) {
   const toast = document.getElementById('toast');
   const msgEl = document.getElementById('toast-msg');
@@ -63,6 +104,7 @@ function getDefaultMonthString() {
   const m = String(now.getMonth() + 1).padStart(2, '0');
   return `${y}-${m}`;
 }
+mutasiBulanFilter = getDefaultMonthString();
 
 function getMonthRangeAndLabel(yyyyMm) {
   const [yearStr, monthStr] = yyyyMm.split('-');
@@ -103,22 +145,36 @@ async function fetchSignatureInfo(targetKelas = null) {
   return { ks, guru: guruInfo };
 }
 
-function buildSignatureBlockHtml(ks, guru, tanggalAkhirLabel) {
+function buildSignatureBlockHtml(ks, guru, tanggalLabel) {
   return `
     <div class="signature-block" style="margin-top: 28px; display: flex; justify-content: space-between; font-size: 12px; line-height: 1.45;">
       <div style="width: 42%; text-align: left;">
         <p>Mengetahui,</p>
         <p>Kepala Sekolah</p>
         <div style="height: 64px;"></div>
-        <p style="font-weight: bold; text-decoration: underline;">${ks.nama_lengkap || '..........................................'}</p>
-        <p>NIP. ${ks.nip || '-'}</p>
+        <p style="font-weight: bold; text-decoration: underline;">${escapeHtml(ks.nama_lengkap || '..........................................')}</p>
+        <p>NIP. ${escapeHtml(ks.nip || '-')}</p>
       </div>
       <div style="width: 42%; text-align: left;">
-        <p>..................., ${tanggalAkhirLabel}</p>
-        <p>${guru.jabatan || 'Guru Kelas'}</p>
+        <p>..................., ${escapeHtml(tanggalLabel)}</p>
+        <p>${escapeHtml(guru.jabatan || 'Guru Kelas')}</p>
         <div style="height: 64px;"></div>
-        <p style="font-weight: bold; text-decoration: underline;">${guru.nama_lengkap || '..........................................'}</p>
-        <p>NIP. ${guru.nip_nuptk || '-'}</p>
+        <p style="font-weight: bold; text-decoration: underline;">${escapeHtml(guru.nama_lengkap || '..........................................')}</p>
+        <p>NIP. ${escapeHtml(guru.nip_nuptk || '-')}</p>
+      </div>
+    </div>
+  `;
+}
+
+function buildSingleKsSignatureHtml(ks, tanggalLabel) {
+  return `
+    <div class="signature-block" style="margin-top: 28px; display: flex; justify-content: flex-end; font-size: 12px; line-height: 1.45;">
+      <div style="width: 42%; text-align: left;">
+        <p>..................., ${escapeHtml(tanggalLabel)}</p>
+        <p>Kepala Sekolah</p>
+        <div style="height: 64px;"></div>
+        <p style="font-weight: bold; text-decoration: underline;">${escapeHtml(ks.nama_lengkap || '..........................................')}</p>
+        <p>NIP. ${escapeHtml(ks.nip || '-')}</p>
       </div>
     </div>
   `;
@@ -310,6 +366,14 @@ async function loadUserSession(userId) {
     agama: profile.agama_ampu
   };
 
+  if (currentUser.jenis_guru === 'wali_kelas') {
+    nilaiState.kelas = currentUser.kelas;
+    nilaiState.mapel = DAFTAR_MAPEL_WALI[0];
+  } else if (currentUser.role === 'guru') {
+    nilaiState.kelas = 1;
+    nilaiState.mapel = currentUser.mapel;
+  }
+
   document.getElementById('login-screen').classList.add('hidden');
   document.getElementById('app-screen').classList.remove('hidden');
   document.getElementById('user-name-display').textContent = currentUser.name;
@@ -346,7 +410,8 @@ function renderSidebar() {
     menus = [
       { id: 'dashboard', label: 'Dashboard Sekolah', icon: 'layout-dashboard' },
       { id: 'master_data', label: 'Data Master & Akun Guru', icon: 'database' },
-      { id: 'pekerjaan_ks', label: 'Pekerjaan Kepala Sekolah', icon: 'briefcase' },
+      { id: 'pekerjaan_ks', label: 'Pekerjaan KS (RKT/RKJM/ARKAS)', icon: 'briefcase' },
+      { id: 'surat_sekolah', label: 'Surat Masuk & Surat Keluar', icon: 'mail' },
       { id: 'supervisi_guru', label: 'Supervisi Guru', icon: 'clipboard-check' },
       { id: 'monitoring_guru', label: 'Monitoring Pekerjaan Guru', icon: 'eye' }
     ];
@@ -354,18 +419,19 @@ function renderSidebar() {
     menus = [
       { id: 'dashboard', label: `Dashboard Kelas ${currentUser.kelas}`, icon: 'layout-dashboard' },
       { id: 'siswa_kelas', label: `Data Siswa Kelas ${currentUser.kelas}`, icon: 'users' },
-      { id: 'presensi_kelas', label: 'Presensi Harian & Rekap', icon: 'calendar-check' },
+      { id: 'presensi_kelas', label: 'Presensi & Mutasi Siswa', icon: 'calendar-check' },
       { id: 'jurnal_kelas', label: 'Jurnal Mengajar Harian', icon: 'book-open-check' },
       { id: 'perangkat_kelas', label: 'Perangkat Pembelajaran', icon: 'folder-git-2' },
-      { id: 'nilai_kelas', label: 'Daftar Nilai Siswa', icon: 'award' }
+      { id: 'nilai_kelas', label: 'Daftar Nilai (Per Semester)', icon: 'award' }
     ];
   } else {
+    // Guru Mapel (PJOK & Agama): Memiliki Jurnal & Daftar Nilai, TANPA Presensi
     menus = [
       { id: 'dashboard', label: `Dashboard ${currentUser.mapel}`, icon: 'layout-dashboard' },
       { id: 'siswa_mapel', label: currentUser.jenis_guru === 'mapel_agama' ? `Siswa (${currentUser.agama})` : 'Daftar Siswa Kelas 1–6', icon: 'users' },
       { id: 'jurnal_mapel', label: 'Jurnal Mengajar Harian', icon: 'book-open-check' },
       { id: 'perangkat_mapel', label: `Perangkat Ajar ${currentUser.mapel}`, icon: 'folder-git-2' },
-      { id: 'nilai_mapel', label: `Input Nilai ${currentUser.mapel}`, icon: 'award' }
+      { id: 'nilai_mapel', label: `Daftar Nilai ${currentUser.mapel}`, icon: 'award' }
     ];
   }
 
@@ -391,18 +457,19 @@ async function navigate(tabId) {
   const titles = {
     dashboard: ['Dashboard Utama', 'Ringkasan data sekolah secara real-time'],
     master_data: ['Data Master, Serah Terima KS & Akun Guru', 'Kelola profil Kepala Sekolah, serah terima jabatan, buat akun login Guru, data Siswa, dan Komite'],
-    pekerjaan_ks: ['Pekerjaan & Administrasi Kepala Sekolah', 'Program kerja, SK pembagian tugas, dan agenda komite'],
+    pekerjaan_ks: ['Pekerjaan Kepala Sekolah (RKT, RKJM, RKJP, ARKAS, Visi-Misi)', 'Dokumentasi perencanaan sekolah dalam bentuk uraian teks maupun tautan Google Drive'],
+    surat_sekolah: ['Administrasi Surat Masuk & Surat Keluar', 'Buku agenda persuratan sekolah, arsip Google Drive, dan cetak laporan agenda'],
     supervisi_guru: ['Supervisi Akademik Guru', 'Instrumen penilaian perencanaan, pelaksanaan, dan asesmen guru'],
-    monitoring_guru: ['Monitoring Pekerjaan & Jurnal Guru', 'Periksa & cetak rekap bulanan jurnal guru, tautan Google Drive perangkat ajar, dan rekap nilai'],
+    monitoring_guru: ['Monitoring Pekerjaan & Jurnal Guru', 'Periksa jurnal harian guru, perangkat ajar Google Drive, dan rekap nilai semester'],
     siswa_kelas: [`Manajemen Siswa Kelas ${currentUser.kelas}`, 'Tambah, edit, dan hapus data siswa khusus kelas ampuan Anda'],
-    presensi_kelas: [`Presensi Siswa Kelas ${currentUser.kelas}`, 'Pencatatan kehadiran harian (H/S/I/A) dan cetak rekap bulanan'],
+    presensi_kelas: [`Presensi & Mutasi Siswa Kelas ${currentUser.kelas}`, 'Pencatatan kehadiran harian, rekap bulanan, serta pelaporan mutasi (Agama, L/P, Masuk/Keluar)'],
     jurnal_kelas: [`Jurnal Mengajar Harian — Kelas ${currentUser.kelas}`, 'Catat pelaksanaan pembelajaran harian dan cetak rekap jurnal bulanan'],
     perangkat_kelas: [`Perangkat Pembelajaran Kelas ${currentUser.kelas}`, 'Unggah tautan Google Drive Modul/RPP, TP/ATP, Prota & Promes, serta KKTP'],
-    nilai_kelas: [`Daftar Nilai Siswa — Kelas ${currentUser.kelas}`, 'Kelola nilai Formatif (TP), Sumatif, dan SAS'],
+    nilai_kelas: [`Daftar Nilai Per Semester — Kelas ${currentUser.kelas}`, 'Atur Tujuan Pembelajaran (TP) tiap mapel, input nilai TP, ASTS, ASAS, Rata-rata, dan cetak kolektif'],
     siswa_mapel: [`Daftar Peserta Didik — ${currentUser.mapel}`, currentUser.jenis_guru === 'mapel_agama' ? `Menampilkan khusus siswa beragama ${currentUser.agama} per kelas` : 'Daftar siswa aktif Kelas 1–6'],
     jurnal_mapel: [`Jurnal Mengajar Harian — ${currentUser.mapel}`, 'Catat jurnal mengajar harian lintas kelas dan cetak rekap bulanan'],
     perangkat_mapel: [`Perangkat Pembelajaran — ${currentUser.mapel}`, 'Unggah tautan Google Drive Modul/RPP, TP/ATP, Prota & Promes, serta KKTP'],
-    nilai_mapel: [`Daftar Nilai ${currentUser.mapel}`, currentUser.jenis_guru === 'mapel_agama' ? `Kelola nilai khusus siswa beragama ${currentUser.agama}` : 'Kelola nilai PJOK per kelas']
+    nilai_mapel: [`Daftar Nilai ${currentUser.mapel} (Per Semester)`, 'Atur Tujuan Pembelajaran (TP) per semester, input nilai TP, ASTS, ASAS, dan cetak kolektif']
   };
 
   document.getElementById('page-title').textContent = titles[tabId][0];
@@ -411,17 +478,18 @@ async function navigate(tabId) {
   if (tabId === 'dashboard') await renderDashboard(container);
   else if (tabId === 'master_data') await renderMasterData(container);
   else if (tabId === 'pekerjaan_ks') await renderPekerjaanKS(container);
+  else if (tabId === 'surat_sekolah') await renderSuratSekolah(container);
   else if (tabId === 'supervisi_guru') await renderSupervisiGuru(container);
   else if (tabId === 'monitoring_guru') await renderMonitoringGuru(container);
   else if (tabId === 'siswa_kelas') await renderSiswaKelas(container, currentUser.kelas);
-  else if (tabId === 'presensi_kelas') await renderPresensiKelas(container, currentUser.kelas);
+  else if (tabId === 'presensi_kelas') await renderPresensiDanMutasi(container, currentUser.kelas);
   else if (tabId === 'jurnal_kelas') await renderJurnalGuru(container, currentUser.kelas, null);
   else if (tabId === 'perangkat_kelas') await renderPerangkatKelas(container, currentUser.kelas);
-  else if (tabId === 'nilai_kelas') await renderNilaiKelas(container, currentUser.kelas);
+  else if (tabId === 'nilai_kelas') await renderDaftarNilaiSemester(container, true);
   else if (tabId === 'siswa_mapel') await renderSiswaMapel(container);
   else if (tabId === 'jurnal_mapel') await renderJurnalGuru(container, null, currentUser.mapel);
   else if (tabId === 'perangkat_mapel') await renderPerangkatMapel(container);
-  else if (tabId === 'nilai_mapel') await renderNilaiMapel(container);
+  else if (tabId === 'nilai_mapel') await renderDaftarNilaiSemester(container, false);
 
   lucide.createIcons();
 }
@@ -439,16 +507,16 @@ async function deleteRecord(table, id) {
 // =========================================================================
 async function renderDashboard(el) {
   if (currentUser.role === 'super_admin') {
-    const [{ data: siswa }, { data: guru }, { data: perangkat }, { data: jurnal }] = await Promise.all([
-      supabaseClient.from('siswa').select('id, kelas'),
+    const [{ data: siswa }, { data: guru }, { data: surat }, { data: jurnal }] = await Promise.all([
+      supabaseClient.from('siswa').select('id, kelas, jenis_kelamin, agama'),
       supabaseClient.from('guru').select('id'),
-      supabaseClient.from('perangkat_pembelajaran').select('id'),
+      supabaseClient.from('surat_sekolah').select('id, jenis_surat'),
       supabaseClient.from('jurnal_guru').select('id')
     ]);
 
     const sList = siswa || [];
     const gList = guru || [];
-    const pList = perangkat || [];
+    const srList = surat || [];
     const jList = jurnal || [];
 
     const perKelas = [1, 2, 3, 4, 5, 6].map(k => ({
@@ -461,14 +529,16 @@ async function renderDashboard(el) {
         <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
           <p class="text-xs font-semibold text-slate-500 uppercase">Total Siswa (Kelas 1–6)</p>
           <p class="text-3xl font-bold text-slate-800 mt-2">${sList.length}</p>
+          <p class="text-[11px] text-slate-500 mt-1">L: ${sList.filter(s => s.jenis_kelamin === 'L').length} | P: ${sList.filter(s => s.jenis_kelamin === 'P').length}</p>
         </div>
         <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
           <p class="text-xs font-semibold text-slate-500 uppercase">Total Akun Guru</p>
           <p class="text-3xl font-bold text-emerald-600 mt-2">${gList.length}</p>
         </div>
         <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
-          <p class="text-xs font-semibold text-slate-500 uppercase">Perangkat Ajar Terunggah</p>
-          <p class="text-3xl font-bold text-blue-600 mt-2">${pList.length}</p>
+          <p class="text-xs font-semibold text-slate-500 uppercase">Surat Masuk / Keluar</p>
+          <p class="text-3xl font-bold text-blue-600 mt-2">${srList.length}</p>
+          <p class="text-[11px] text-slate-500 mt-1">Masuk: ${srList.filter(x => x.jenis_surat === 'Surat Masuk').length} | Keluar: ${srList.filter(x => x.jenis_surat === 'Surat Keluar').length}</p>
         </div>
         <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
           <p class="text-xs font-semibold text-slate-500 uppercase">Jurnal Harian Guru</p>
@@ -491,23 +561,25 @@ async function renderDashboard(el) {
     `;
   } else if (currentUser.jenis_guru === 'wali_kelas') {
     const k = currentUser.kelas;
-    const [{ data: siswaK }, { data: jurnalK }, { data: perangkatK }, { data: nilaiK }] = await Promise.all([
-      supabaseClient.from('siswa').select('id').eq('kelas', k),
+    const [{ data: siswaK }, { data: jurnalK }, { data: perangkatK }, { data: tpK }] = await Promise.all([
+      supabaseClient.from('siswa').select('id, jenis_kelamin').eq('kelas', k),
       supabaseClient.from('jurnal_guru').select('id').eq('guru_id', currentUser.id),
       supabaseClient.from('perangkat_pembelajaran').select('id').eq('kelas', k),
-      supabaseClient.from('nilai_siswa').select('id').eq('kelas', k)
+      supabaseClient.from('tp_mapel').select('id').eq('kelas', k)
     ]);
 
+    const sArr = siswaK || [];
     el.innerHTML = `
       <div class="bg-emerald-900 text-white p-6 rounded-2xl shadow-md">
         <span class="text-xs uppercase tracking-wider bg-emerald-500/20 text-emerald-300 px-3 py-1 rounded-full font-semibold">Wali Kelas ${k}</span>
-        <h2 class="text-xl font-bold mt-2">Selamat Datang, ${currentUser.name}</h2>
-        <p class="text-xs text-emerald-100 mt-1">Kelola data siswa, presensi bulanan, jurnal mengajar harian, perangkat pembelajaran, dan daftar nilai Kelas ${k}.</p>
+        <h2 class="text-xl font-bold mt-2">Selamat Datang, ${escapeHtml(currentUser.name)}</h2>
+        <p class="text-xs text-emerald-100 mt-1">Kelola data siswa, presensi & laporan mutasi bulanan, jurnal harian, perangkat ajar, dan daftar nilai per semester Kelas ${k}.</p>
       </div>
       <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
         <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
           <p class="text-xs font-semibold text-slate-500 uppercase">Siswa Kelas ${k}</p>
-          <p class="text-3xl font-bold text-slate-800 mt-2">${(siswaK || []).length} Siswa</p>
+          <p class="text-3xl font-bold text-slate-800 mt-2">${sArr.length} Siswa</p>
+          <p class="text-[11px] text-slate-500 mt-1">L: ${sArr.filter(s => s.jenis_kelamin === 'L').length} | P: ${sArr.filter(s => s.jenis_kelamin === 'P').length}</p>
         </div>
         <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
           <p class="text-xs font-semibold text-slate-500 uppercase">Jurnal Mengajar</p>
@@ -518,27 +590,30 @@ async function renderDashboard(el) {
           <p class="text-3xl font-bold text-blue-600 mt-2">${(perangkatK || []).length} Dokumen</p>
         </div>
         <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
-          <p class="text-xs font-semibold text-slate-500 uppercase">Entri Nilai</p>
-          <p class="text-3xl font-bold text-emerald-600 mt-2">${(nilaiK || []).length} Data</p>
+          <p class="text-xs font-semibold text-slate-500 uppercase">TP Terdaftar</p>
+          <p class="text-3xl font-bold text-emerald-600 mt-2">${(tpK || []).length} TP</p>
         </div>
       </div>
     `;
   } else {
-    const [{ data: siswaAll }, { data: jurnalM }, { data: perangkatM }, { data: nilaiM }] = await Promise.all([
-      supabaseClient.from('siswa').select('id'),
+    let qSiswa = supabaseClient.from('siswa').select('id');
+    if (currentUser.jenis_guru === 'mapel_agama') qSiswa = qSiswa.eq('agama', currentUser.agama);
+
+    const [{ data: siswaAll }, { data: jurnalM }, { data: perangkatM }, { data: tpM }] = await Promise.all([
+      qSiswa,
       supabaseClient.from('jurnal_guru').select('id').eq('guru_id', currentUser.id),
       supabaseClient.from('perangkat_pembelajaran').select('id').eq('mata_pelajaran', currentUser.mapel),
-      supabaseClient.from('nilai_siswa').select('id').eq('mata_pelajaran', currentUser.mapel)
+      supabaseClient.from('tp_mapel').select('id').eq('mata_pelajaran', currentUser.mapel)
     ]);
 
     el.innerHTML = `
       <div class="bg-slate-900 text-white p-6 rounded-2xl shadow-md">
-        <span class="text-xs uppercase tracking-wider bg-amber-500/20 text-amber-300 px-3 py-1 rounded-full font-semibold">Guru ${currentUser.mapel}</span>
-        <h2 class="text-xl font-bold mt-2">Selamat Datang, ${currentUser.name}</h2>
+        <span class="text-xs uppercase tracking-wider bg-amber-500/20 text-amber-300 px-3 py-1 rounded-full font-semibold">Guru ${escapeHtml(currentUser.mapel)}</span>
+        <h2 class="text-xl font-bold mt-2">Selamat Datang, ${escapeHtml(currentUser.name)}</h2>
         <p class="text-xs text-slate-300 mt-1">
           ${currentUser.jenis_guru === 'mapel_agama'
-            ? `Sistem otomatis menampilkan peserta didik beragama <b>${currentUser.agama}</b> dari Kelas 1 hingga Kelas 6.`
-            : 'Anda dapat mengisi jurnal mengajar harian, mengunggah perangkat ajar (termasuk KKTP), dan menginput nilai PJOK untuk Kelas 1–6.'}
+            ? `Sistem otomatis menampilkan peserta didik beragama <b>${escapeHtml(currentUser.agama)}</b> dari Kelas 1 hingga Kelas 6.`
+            : 'Anda dapat mengisi jurnal mengajar harian, mengunggah perangkat ajar (termasuk KKTP), serta mengatur TP & daftar nilai per semester untuk Kelas 1–6.'}
         </p>
       </div>
       <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
@@ -551,12 +626,12 @@ async function renderDashboard(el) {
           <p class="text-3xl font-bold text-amber-600 mt-2">${(jurnalM || []).length} Entri</p>
         </div>
         <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
-          <p class="text-xs font-semibold text-slate-500 uppercase">Perangkat ${currentUser.mapel}</p>
+          <p class="text-xs font-semibold text-slate-500 uppercase">Perangkat ${escapeHtml(currentUser.mapel)}</p>
           <p class="text-3xl font-bold text-blue-600 mt-2">${(perangkatM || []).length} Dokumen</p>
         </div>
         <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
-          <p class="text-xs font-semibold text-slate-500 uppercase">Nilai Terinput</p>
-          <p class="text-3xl font-bold text-emerald-600 mt-2">${(nilaiM || []).length} Data</p>
+          <p class="text-xs font-semibold text-slate-500 uppercase">TP Terdaftar</p>
+          <p class="text-3xl font-bold text-emerald-600 mt-2">${(tpM || []).length} TP</p>
         </div>
       </div>
     `;
@@ -577,30 +652,34 @@ async function renderMasterData(el) {
   const ks = (ksList && ksList[0]) || { id: null, nama_lengkap: '', nip: '', pangkat_golongan: '', periode_menjabat: '', no_hp: '' };
   const guruDenganAkun = (guruList || []).filter(g => g.user_id);
 
+  (guruList || []).forEach(g => itemCache[`guru_${g.id}`] = g);
+  (komiteList || []).forEach(k => itemCache[`komite_${k.id}`] = k);
+  (siswaList || []).forEach(s => itemCache[`siswa_${s.id}`] = s);
+
   el.innerHTML = `
     <!-- 1. PROFIL KEPALA SEKOLAH -->
     <div class="bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
-      <h3 class="text-base font-bold text-slate-800 mb-4">1. Profil Kepala Sekolah (Otomatis Tampil di Tanda Tangan Rekap)</h3>
+      <h3 class="text-base font-bold text-slate-800 mb-4">1. Profil Kepala Sekolah (Otomatis Tampil di Tanda Tangan Dokumen)</h3>
       <form onsubmit="saveKS(event, '${ks.id || ''}')" class="grid grid-cols-1 md:grid-cols-3 gap-4">
         <div>
           <label class="text-xs font-semibold text-slate-600">Nama Lengkap & Gelar</label>
-          <input id="ks-nama" value="${ks.nama_lengkap || ''}" class="w-full mt-1 px-3 py-2 border rounded-lg text-sm" required />
+          <input id="ks-nama" value="${escapeHtml(ks.nama_lengkap)}" class="w-full mt-1 px-3 py-2 border rounded-lg text-sm" required />
         </div>
         <div>
           <label class="text-xs font-semibold text-slate-600">NIP</label>
-          <input id="ks-nip" value="${ks.nip || ''}" class="w-full mt-1 px-3 py-2 border rounded-lg text-sm" />
+          <input id="ks-nip" value="${escapeHtml(ks.nip)}" class="w-full mt-1 px-3 py-2 border rounded-lg text-sm" />
         </div>
         <div>
           <label class="text-xs font-semibold text-slate-600">Pangkat / Golongan</label>
-          <input id="ks-pangkat" value="${ks.pangkat_golongan || ''}" class="w-full mt-1 px-3 py-2 border rounded-lg text-sm" />
+          <input id="ks-pangkat" value="${escapeHtml(ks.pangkat_golongan)}" class="w-full mt-1 px-3 py-2 border rounded-lg text-sm" />
         </div>
         <div>
           <label class="text-xs font-semibold text-slate-600">Periode Menjabat</label>
-          <input id="ks-periode" value="${ks.periode_menjabat || ''}" class="w-full mt-1 px-3 py-2 border rounded-lg text-sm" />
+          <input id="ks-periode" value="${escapeHtml(ks.periode_menjabat)}" class="w-full mt-1 px-3 py-2 border rounded-lg text-sm" />
         </div>
         <div>
           <label class="text-xs font-semibold text-slate-600">Nomor HP</label>
-          <input id="ks-hp" value="${ks.no_hp || ''}" class="w-full mt-1 px-3 py-2 border rounded-lg text-sm" />
+          <input id="ks-hp" value="${escapeHtml(ks.no_hp)}" class="w-full mt-1 px-3 py-2 border rounded-lg text-sm" />
         </div>
         <div class="flex items-end">
           <button type="submit" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white py-2 rounded-lg text-sm font-semibold">Simpan / Perbarui Profil KS</button>
@@ -608,7 +687,7 @@ async function renderMasterData(el) {
       </form>
     </div>
 
-    <!-- 1B. SERAH TERIMA JABATAN KEPALA SEKOLAH (TRANSFER SUPER ADMIN) -->
+    <!-- 1B. SERAH TERIMA JABATAN KEPALA SEKOLAH -->
     <div class="bg-amber-50/70 p-6 rounded-xl border border-amber-200 shadow-sm">
       <div class="flex items-start gap-3 mb-4">
         <div class="p-2 bg-amber-100 text-amber-800 rounded-lg shrink-0">
@@ -617,7 +696,7 @@ async function renderMasterData(el) {
         <div>
           <h3 class="text-base font-bold text-slate-800">Serah Terima Jabatan Kepala Sekolah (Transfer Akun Super Admin)</h3>
           <p class="text-xs text-slate-600 mt-0.5">
-            Gunakan fitur ini saat terjadi mutasi atau pergantian Kepala Sekolah. Seluruh data siswa, guru, jurnal, dan nilai tetap aman, sementara hak akses <b>Super Admin</b> dipindahkan ke Kepala Sekolah baru.
+            Gunakan fitur ini saat terjadi mutasi atau pergantian Kepala Sekolah. Seluruh data sekolah tetap aman, sementara hak akses <b>Super Admin</b> dipindahkan ke Kepala Sekolah baru.
           </p>
         </div>
       </div>
@@ -642,7 +721,7 @@ async function renderMasterData(el) {
             <p class="text-[11px] text-slate-500">Pilih guru yang ditunjuk menjadi Kepala Sekolah / Plt. Email dan kata sandinya tetap menggunakan akun yang sudah ada.</p>
             <select id="tf-guru-select" class="w-full px-3 py-2 border rounded-lg text-xs font-semibold" required>
               <option value="">-- Pilih Akun Guru Penerima Jabatan --</option>
-              ${guruDenganAkun.map(g => `<option value="${g.id}|${g.user_id}|${g.nama_lengkap}|${g.nip_nuptk || ''}">${g.nama_lengkap} (${g.email_login})</option>`).join('')}
+              ${guruDenganAkun.map(g => `<option value="${g.id}|${g.user_id}|${escapeHtml(g.nama_lengkap)}|${escapeHtml(g.nip_nuptk || '')}">${escapeHtml(g.nama_lengkap)} (${escapeHtml(g.email_login)})</option>`).join('')}
             </select>
           </div>
           <button type="submit" id="btn-tf-guru" class="w-full bg-slate-900 hover:bg-slate-800 text-white py-2 rounded-lg text-xs font-semibold transition">
@@ -671,12 +750,7 @@ async function renderMasterData(el) {
           ${[1,2,3,4,5,6].map(k => `<option value="${k}">Kelas ${k}</option>`).join('')}
         </select>
         <select id="g-agama" class="hidden px-3 py-2 border rounded-lg text-xs">
-          <option value="Islam">Agama Islam</option>
-          <option value="Kristen">Agama Kristen</option>
-          <option value="Katolik">Agama Katolik</option>
-          <option value="Hindu">Agama Hindu</option>
-          <option value="Buddha">Agama Buddha</option>
-          <option value="Khonghucu">Agama Khonghucu</option>
+          ${DAFTAR_AGAMA.map(a => `<option value="${a}">Agama ${a}</option>`).join('')}
         </select>
         <input type="email" id="g-email" placeholder="Email Login Guru" class="px-3 py-2 border rounded-lg text-xs" required />
         <input type="password" id="g-password" minlength="6" placeholder="Password (min 6)" class="px-3 py-2 border rounded-lg text-xs" required />
@@ -702,12 +776,12 @@ async function renderMasterData(el) {
                 const tugas = g.jenis_guru === 'wali_kelas' ? `Wali Kelas ${g.kelas_ampu}` : g.mapel_ampu;
                 return `
                   <tr class="border-b hover:bg-slate-50">
-                    <td class="p-3 font-semibold">${g.nama_lengkap}</td>
-                    <td class="p-3">${g.nip_nuptk || '-'}</td>
-                    <td class="p-3 text-blue-700 font-medium">${g.email_login}</td>
-                    <td class="p-3"><span class="px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded font-semibold">${tugas}</span></td>
+                    <td class="p-3 font-semibold">${escapeHtml(g.nama_lengkap)}</td>
+                    <td class="p-3">${escapeHtml(g.nip_nuptk || '-')}</td>
+                    <td class="p-3 text-blue-700 font-medium">${escapeHtml(g.email_login)}</td>
+                    <td class="p-3"><span class="px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded font-semibold">${escapeHtml(tugas)}</span></td>
                     <td class="p-3 text-right space-x-2">
-                      <button onclick='editGuru(${JSON.stringify(g)})' class="text-blue-600 hover:underline font-semibold">Edit</button>
+                      <button onclick="editGuru('${g.id}')" class="text-blue-600 hover:underline font-semibold">Edit</button>
                       <button onclick="deleteRecord('guru', '${g.id}')" class="text-rose-600 hover:underline font-semibold">Hapus</button>
                     </td>
                   </tr>
@@ -743,12 +817,12 @@ async function renderMasterData(el) {
             ${(komiteList || []).length === 0 ? `<tr><td colspan="5" class="p-4 text-center text-slate-400">Belum ada data komite sekolah.</td></tr>` :
               komiteList.map(k => `
                 <tr class="border-b hover:bg-slate-50">
-                  <td class="p-3 font-semibold">${k.nama_pengurus}</td>
-                  <td class="p-3">${k.jabatan_komite}</td>
-                  <td class="p-3">${k.unsur_perwakilan || '-'}</td>
-                  <td class="p-3">${k.no_hp || '-'}</td>
+                  <td class="p-3 font-semibold">${escapeHtml(k.nama_pengurus)}</td>
+                  <td class="p-3">${escapeHtml(k.jabatan_komite)}</td>
+                  <td class="p-3">${escapeHtml(k.unsur_perwakilan || '-')}</td>
+                  <td class="p-3">${escapeHtml(k.no_hp || '-')}</td>
                   <td class="p-3 text-right space-x-2">
-                    <button onclick='editKomite(${JSON.stringify(k)})' class="text-blue-600 hover:underline font-semibold">Edit</button>
+                    <button onclick="editKomite('${k.id}')" class="text-blue-600 hover:underline font-semibold">Edit</button>
                     <button onclick="deleteRecord('komite_sekolah', '${k.id}')" class="text-rose-600 hover:underline font-semibold">Hapus</button>
                   </td>
                 </tr>
@@ -769,12 +843,7 @@ async function renderMasterData(el) {
           <option value="P">Perempuan (P)</option>
         </select>
         <select id="s-agama" class="px-3 py-2 border rounded-lg text-xs font-semibold">
-          <option value="Islam">Islam</option>
-          <option value="Kristen">Kristen</option>
-          <option value="Katolik">Katolik</option>
-          <option value="Hindu">Hindu</option>
-          <option value="Buddha">Buddha</option>
-          <option value="Khonghucu">Khonghucu</option>
+          ${DAFTAR_AGAMA.map(a => `<option value="${a}">${a}</option>`).join('')}
         </select>
         <select id="s-kelas" class="px-3 py-2 border rounded-lg text-xs" required>
           ${[1,2,3,4,5,6].map(k => `<option value="${k}">Kelas ${k}</option>`).join('')}
@@ -799,14 +868,14 @@ async function renderMasterData(el) {
             ${(siswaList || []).length === 0 ? `<tr><td colspan="7" class="p-4 text-center text-slate-400">Belum ada data siswa.</td></tr>` :
               siswaList.map(s => `
                 <tr class="border-b hover:bg-slate-50">
-                  <td class="p-3">${s.nisn}</td>
-                  <td class="p-3 font-semibold">${s.nama_lengkap}</td>
-                  <td class="p-3">${s.jenis_kelamin}</td>
-                  <td class="p-3"><span class="px-2 py-0.5 bg-amber-100 text-amber-800 rounded font-medium">${s.agama}</span></td>
+                  <td class="p-3">${escapeHtml(s.nisn)}</td>
+                  <td class="p-3 font-semibold">${escapeHtml(s.nama_lengkap)}</td>
+                  <td class="p-3">${escapeHtml(s.jenis_kelamin)}</td>
+                  <td class="p-3"><span class="px-2 py-0.5 bg-amber-100 text-amber-800 rounded font-medium">${escapeHtml(s.agama)}</span></td>
                   <td class="p-3"><span class="px-2 py-0.5 bg-slate-200 rounded font-semibold">Kelas ${s.kelas}</span></td>
-                  <td class="p-3">${s.nama_wali || '-'}</td>
+                  <td class="p-3">${escapeHtml(s.nama_wali || '-')}</td>
                   <td class="p-3 text-right space-x-2">
-                    <button onclick='editSiswa(${JSON.stringify(s)}, true)' class="text-blue-600 hover:underline font-semibold">Edit</button>
+                    <button onclick="editSiswa('${s.id}', true)" class="text-blue-600 hover:underline font-semibold">Edit</button>
                     <button onclick="deleteRecord('siswa', '${s.id}')" class="text-rose-600 hover:underline font-semibold">Hapus</button>
                   </td>
                 </tr>
@@ -1020,15 +1089,17 @@ async function createGuruWithAccount(e) {
   await navigate('master_data');
 }
 
-function editGuru(g) {
+function editGuru(id) {
+  const g = itemCache[`guru_${id}`];
+  if (!g) return;
   openEditModal('Edit Data & Penugasan Guru', `
     <div>
       <label class="text-xs font-semibold text-slate-600">Nama Lengkap & Gelar</label>
-      <input id="edit-g-nama" value="${g.nama_lengkap}" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs" required />
+      <input id="edit-g-nama" value="${escapeHtml(g.nama_lengkap)}" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs" required />
     </div>
     <div>
       <label class="text-xs font-semibold text-slate-600">NIP / NUPTK</label>
-      <input id="edit-g-nip" value="${g.nip_nuptk || ''}" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs" />
+      <input id="edit-g-nip" value="${escapeHtml(g.nip_nuptk || '')}" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs" />
     </div>
     <div>
       <label class="text-xs font-semibold text-slate-600">Jenis Penugasan</label>
@@ -1048,7 +1119,7 @@ function editGuru(g) {
       <div>
         <label class="text-xs font-semibold text-slate-600">Agama (Jika Guru Agama)</label>
         <select id="edit-g-agama" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs">
-          ${['Islam','Kristen','Katolik','Hindu','Buddha','Khonghucu'].map(a => `<option value="${a}" ${g.agama_ampu === a ? 'selected' : ''}>${a}</option>`).join('')}
+          ${DAFTAR_AGAMA.map(a => `<option value="${a}" ${g.agama_ampu === a ? 'selected' : ''}>${a}</option>`).join('')}
         </select>
       </div>
     </div>
@@ -1100,23 +1171,25 @@ async function addKomite(e) {
   await navigate('master_data');
 }
 
-function editKomite(k) {
+function editKomite(id) {
+  const k = itemCache[`komite_${id}`];
+  if (!k) return;
   openEditModal('Edit Pengurus Komite Sekolah', `
     <div>
       <label class="text-xs font-semibold text-slate-600">Nama Pengurus</label>
-      <input id="edit-k-nama" value="${k.nama_pengurus}" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs" required />
+      <input id="edit-k-nama" value="${escapeHtml(k.nama_pengurus)}" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs" required />
     </div>
     <div>
       <label class="text-xs font-semibold text-slate-600">Jabatan Komite</label>
-      <input id="edit-k-jabatan" value="${k.jabatan_komite}" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs" required />
+      <input id="edit-k-jabatan" value="${escapeHtml(k.jabatan_komite)}" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs" required />
     </div>
     <div>
       <label class="text-xs font-semibold text-slate-600">Unsur Perwakilan</label>
-      <input id="edit-k-unsur" value="${k.unsur_perwakilan || ''}" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs" />
+      <input id="edit-k-unsur" value="${escapeHtml(k.unsur_perwakilan || '')}" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs" />
     </div>
     <div>
       <label class="text-xs font-semibold text-slate-600">No. HP</label>
-      <input id="edit-k-hp" value="${k.no_hp || ''}" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs" />
+      <input id="edit-k-hp" value="${escapeHtml(k.no_hp || '')}" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs" />
     </div>
   `, async () => {
     await supabaseClient.from('komite_sekolah').update({
@@ -1132,55 +1205,98 @@ function editKomite(k) {
 }
 
 // =========================================================================
-// 7. PEKERJAAN KEPALA SEKOLAH & SUPERVISI
+// 7. PEKERJAAN KEPALA SEKOLAH (RKT, RKJM, RKJP, ARKAS, VISI-MISI)
 // =========================================================================
+const KATEGORI_PEKERJAAN_KS = [
+  'Visi & Misi Sekolah',
+  'RKJP (Rencana Kerja Jangka Panjang)',
+  'RKJM (Rencana Kerja Jangka Menengah)',
+  'RKT (Rencana Kerja Tahunan)',
+  'ARKAS / Rencana Anggaran',
+  'SK Pembagian Tugas & Program Kerja',
+  'Rapat Komite & Evaluasi Pendidikan'
+];
+
 async function renderPekerjaanKS(el) {
   const { data: list } = await supabaseClient.from('pekerjaan_ks').select('*').order('tanggal', { ascending: false });
+  (list || []).forEach(p => itemCache[`pks_${p.id}`] = p);
 
   el.innerHTML = `
     <div class="bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
-      <h3 class="text-base font-bold text-slate-800 mb-4">Tambah Agenda / Pekerjaan Kepala Sekolah</h3>
-      <form onsubmit="addPekerjaanKS(event)" class="grid grid-cols-1 md:grid-cols-5 gap-3 bg-slate-50 p-4 rounded-xl">
-        <select id="pks-kat" class="px-3 py-2 border rounded-lg text-xs">
-          <option value="Program Kerja">Program Kerja Sekolah</option>
-          <option value="SK Pembagian Tugas">SK Pembagian Tugas</option>
-          <option value="Rapat Komite">Rapat Komite Sekolah</option>
-          <option value="Evaluasi & Rapor Pendidikan">Evaluasi & Rapor Pendidikan</option>
-        </select>
-        <input id="pks-judul" placeholder="Judul Kegiatan / Dokumen" class="px-3 py-2 border rounded-lg text-xs" required />
-        <input id="pks-nomor" placeholder="Nomor SK / Surat" class="px-3 py-2 border rounded-lg text-xs" />
-        <input type="date" id="pks-tgl" class="px-3 py-2 border rounded-lg text-xs" required />
-        <input id="pks-link" placeholder="Link Google Drive Arsip" class="px-3 py-2 border rounded-lg text-xs" />
-        <input id="pks-ket" placeholder="Catatan / Ringkasan Hasil" class="md:col-span-4 px-3 py-2 border rounded-lg text-xs" />
-        <button type="submit" class="bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold py-2">Simpan Agenda</button>
+      <h3 class="text-base font-bold text-slate-800 mb-1">Tambah Dokumen / Pekerjaan Kepala Sekolah</h3>
+      <p class="text-xs text-slate-500 mb-4">Mendukung RKT, RKJM, RKJP, ARKAS, Visi-Misi, maupun SK. Anda dapat mengisi uraian teks langsung, tautan Google Drive, atau keduanya.</p>
+      <form onsubmit="addPekerjaanKS(event)" class="grid grid-cols-1 md:grid-cols-4 gap-3 bg-slate-50 p-4 rounded-xl">
+        <div>
+          <label class="text-[11px] font-semibold text-slate-600">Jenis Dokumen / Perencanaan</label>
+          <select id="pks-kat" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs font-semibold">
+            ${KATEGORI_PEKERJAAN_KS.map(k => `<option value="${k}">${k}</option>`).join('')}
+          </select>
+        </div>
+        <div>
+          <label class="text-[11px] font-semibold text-slate-600">Judul Dokumen / Tahun</label>
+          <input id="pks-judul" placeholder="Contoh: RKT Tahun 2026/2027" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs" required />
+        </div>
+        <div>
+          <label class="text-[11px] font-semibold text-slate-600">Nomor Dokumen / SK (Opsional)</label>
+          <input id="pks-nomor" placeholder="Nomor SK / Dokumen" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs" />
+        </div>
+        <div>
+          <label class="text-[11px] font-semibold text-slate-600">Tanggal Penetapan</label>
+          <input type="date" id="pks-tgl" value="${new Date().toISOString().split('T')[0]}" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs" required />
+        </div>
+        <div class="md:col-span-2">
+          <label class="text-[11px] font-semibold text-slate-600">Link Google Drive Dokumen (Opsional)</label>
+          <input type="url" id="pks-link" placeholder="https://drive.google.com/..." class="w-full mt-1 px-3 py-2 border rounded-lg text-xs" />
+        </div>
+        <div class="md:col-span-2">
+          <label class="text-[11px] font-semibold text-slate-600">Keterangan Singkat (Opsional)</label>
+          <input id="pks-ket" placeholder="Catatan ringkas atau status pengesahan" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs" />
+        </div>
+        <div class="md:col-span-4">
+          <label class="text-[11px] font-semibold text-slate-600">Isi Teks Dokumen (Visi-Misi / Ringkasan RKT / RKJM / RKJP / ARKAS)</label>
+          <textarea id="pks-teks" rows="4" placeholder="Tuliskan teks Visi-Misi sekolah, butir-butir RKT/RKJM/RKJP, atau rincian ARKAS di sini jika tidak hanya menggunakan link Drive..." class="w-full mt-1 px-3 py-2 border rounded-lg text-xs"></textarea>
+        </div>
+        <div class="md:col-span-4 flex justify-end">
+          <button type="submit" class="bg-emerald-600 hover:bg-emerald-700 text-white px-5 py-2.5 rounded-lg text-xs font-semibold">
+            + Simpan Dokumen Kepala Sekolah
+          </button>
+        </div>
       </form>
     </div>
 
     <div class="bg-white p-6 rounded-xl border border-slate-200 shadow-sm overflow-x-auto">
+      <h3 class="text-sm font-bold text-slate-800 mb-3">Arsip Dokumen Perencanaan & Pekerjaan Kepala Sekolah</h3>
       <table class="w-full text-left border-collapse text-xs">
         <thead>
           <tr class="bg-slate-100 text-slate-600 border-b">
             <th class="p-3">Tanggal</th>
             <th class="p-3">Kategori</th>
-            <th class="p-3">Judul Kegiatan</th>
-            <th class="p-3">Nomor</th>
-            <th class="p-3">Keterangan</th>
-            <th class="p-3">Arsip</th>
+            <th class="p-3">Judul & Nomor</th>
+            <th class="p-3">Isi Teks / Keterangan</th>
+            <th class="p-3">Tautan Drive</th>
             <th class="p-3 text-right">Aksi</th>
           </tr>
         </thead>
         <tbody>
-          ${(list || []).length === 0 ? `<tr><td colspan="7" class="p-4 text-center text-slate-400">Belum ada pekerjaan kepala sekolah yang dicatat.</td></tr>` :
+          ${(list || []).length === 0 ? `<tr><td colspan="6" class="p-4 text-center text-slate-400">Belum ada pekerjaan kepala sekolah yang dicatat.</td></tr>` :
             list.map(p => `
-              <tr class="border-b hover:bg-slate-50">
-                <td class="p-3">${p.tanggal}</td>
-                <td class="p-3"><span class="px-2 py-0.5 bg-blue-100 text-blue-800 rounded font-semibold">${p.kategori}</span></td>
-                <td class="p-3 font-semibold">${p.judul_kegiatan}</td>
-                <td class="p-3">${p.nomor_dokumen || '-'}</td>
-                <td class="p-3">${p.keterangan || '-'}</td>
-                <td class="p-3">${p.link_dokumen ? `<a href="${p.link_dokumen}" target="_blank" class="text-emerald-600 font-semibold underline">Buka Drive</a>` : '-'}</td>
-                <td class="p-3 text-right space-x-2">
-                  <button onclick='editPekerjaanKS(${JSON.stringify(p)})' class="text-blue-600 hover:underline font-semibold">Edit</button>
+              <tr class="border-b hover:bg-slate-50 align-top">
+                <td class="p-3 whitespace-nowrap">${escapeHtml(p.tanggal)}</td>
+                <td class="p-3"><span class="px-2 py-0.5 bg-blue-100 text-blue-800 rounded font-semibold">${escapeHtml(p.kategori)}</span></td>
+                <td class="p-3">
+                  <div class="font-bold text-slate-800">${escapeHtml(p.judul_kegiatan)}</div>
+                  <div class="text-[11px] text-slate-500">No: ${escapeHtml(p.nomor_dokumen || '-')}</div>
+                </td>
+                <td class="p-3 max-w-md">
+                  ${p.isi_teks ? `<div class="whitespace-pre-line text-slate-700 bg-slate-50 p-2 rounded border border-slate-200 max-h-28 overflow-y-auto">${escapeHtml(p.isi_teks)}</div>` : ''}
+                  ${p.keterangan ? `<div class="text-[11px] text-slate-500 mt-1">${escapeHtml(p.keterangan)}</div>` : (!p.isi_teks ? '-' : '')}
+                </td>
+                <td class="p-3 whitespace-nowrap">
+                  ${p.link_dokumen ? `<a href="${escapeHtml(p.link_dokumen)}" target="_blank" class="inline-flex items-center gap-1 bg-emerald-50 text-emerald-700 border border-emerald-200 px-2.5 py-1 rounded font-semibold hover:bg-emerald-100"><i data-lucide="external-link" class="w-3 h-3"></i> Buka Drive</a>` : '<span class="text-slate-400">-</span>'}
+                </td>
+                <td class="p-3 text-right space-x-2 whitespace-nowrap">
+                  ${p.isi_teks ? `<button onclick="cetakDokumenTeksKS('${p.id}')" class="text-emerald-700 hover:underline font-semibold">Cetak</button>` : ''}
+                  <button onclick="editPekerjaanKS('${p.id}')" class="text-blue-600 hover:underline font-semibold">Edit</button>
                   <button onclick="deleteRecord('pekerjaan_ks', '${p.id}')" class="text-rose-600 hover:underline font-semibold">Hapus</button>
                 </td>
               </tr>
@@ -1199,40 +1315,50 @@ async function addPekerjaanKS(e) {
     nomor_dokumen: document.getElementById('pks-nomor').value,
     tanggal: document.getElementById('pks-tgl').value,
     link_dokumen: document.getElementById('pks-link').value,
-    keterangan: document.getElementById('pks-ket').value
+    keterangan: document.getElementById('pks-ket').value,
+    isi_teks: document.getElementById('pks-teks').value
   });
   if (error) return showToast('Gagal menyimpan: ' + error.message, true);
-  showToast('Pekerjaan Kepala Sekolah tersimpan');
+  showToast('Dokumen Kepala Sekolah tersimpan');
   await navigate('pekerjaan_ks');
 }
 
-function editPekerjaanKS(p) {
-  openEditModal('Edit Pekerjaan Kepala Sekolah', `
+function editPekerjaanKS(id) {
+  const p = itemCache[`pks_${id}`];
+  if (!p) return;
+  openEditModal('Edit Dokumen Kepala Sekolah', `
     <div>
       <label class="text-xs font-semibold text-slate-600">Kategori</label>
-      <input id="edit-pks-kat" value="${p.kategori}" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs" required />
+      <select id="edit-pks-kat" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs font-semibold">
+        ${KATEGORI_PEKERJAAN_KS.map(k => `<option value="${k}" ${p.kategori === k ? 'selected' : ''}>${k}</option>`).join('')}
+        ${!KATEGORI_PEKERJAAN_KS.includes(p.kategori) ? `<option value="${escapeHtml(p.kategori)}" selected>${escapeHtml(p.kategori)}</option>` : ''}
+      </select>
     </div>
     <div>
-      <label class="text-xs font-semibold text-slate-600">Judul Kegiatan</label>
-      <input id="edit-pks-judul" value="${p.judul_kegiatan}" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs" required />
+      <label class="text-xs font-semibold text-slate-600">Judul Dokumen / Kegiatan</label>
+      <input id="edit-pks-judul" value="${escapeHtml(p.judul_kegiatan)}" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs" required />
     </div>
     <div class="grid grid-cols-2 gap-2">
       <div>
-        <label class="text-xs font-semibold text-slate-600">Nomor SK / Surat</label>
-        <input id="edit-pks-nomor" value="${p.nomor_dokumen || ''}" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs" />
+        <label class="text-xs font-semibold text-slate-600">Nomor Dokumen / SK</label>
+        <input id="edit-pks-nomor" value="${escapeHtml(p.nomor_dokumen || '')}" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs" />
       </div>
       <div>
         <label class="text-xs font-semibold text-slate-600">Tanggal</label>
-        <input type="date" id="edit-pks-tgl" value="${p.tanggal}" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs" required />
+        <input type="date" id="edit-pks-tgl" value="${escapeHtml(p.tanggal)}" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs" required />
       </div>
     </div>
     <div>
-      <label class="text-xs font-semibold text-slate-600">Link Drive</label>
-      <input id="edit-pks-link" value="${p.link_dokumen || ''}" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs" />
+      <label class="text-xs font-semibold text-slate-600">Link Google Drive (Opsional)</label>
+      <input id="edit-pks-link" value="${escapeHtml(p.link_dokumen || '')}" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs" />
     </div>
     <div>
-      <label class="text-xs font-semibold text-slate-600">Keterangan</label>
-      <input id="edit-pks-ket" value="${p.keterangan || ''}" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs" />
+      <label class="text-xs font-semibold text-slate-600">Isi Teks Dokumen</label>
+      <textarea id="edit-pks-teks" rows="4" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs">${escapeHtml(p.isi_teks || '')}</textarea>
+    </div>
+    <div>
+      <label class="text-xs font-semibold text-slate-600">Keterangan Singkat</label>
+      <input id="edit-pks-ket" value="${escapeHtml(p.keterangan || '')}" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs" />
     </div>
   `, async () => {
     await supabaseClient.from('pekerjaan_ks').update({
@@ -1241,19 +1367,301 @@ function editPekerjaanKS(p) {
       nomor_dokumen: document.getElementById('edit-pks-nomor').value,
       tanggal: document.getElementById('edit-pks-tgl').value,
       link_dokumen: document.getElementById('edit-pks-link').value,
+      isi_teks: document.getElementById('edit-pks-teks').value,
       keterangan: document.getElementById('edit-pks-ket').value
     }).eq('id', p.id);
     closeEditModal();
-    showToast('Agenda diperbarui');
+    showToast('Dokumen diperbarui');
     await navigate('pekerjaan_ks');
   });
 }
 
+async function cetakDokumenTeksKS(id) {
+  const p = itemCache[`pks_${id}`];
+  if (!p) return;
+  const sig = await fetchSignatureInfo(null);
+  const html = `
+    <div style="padding: 16px 24px;">
+      <div style="text-align: center; border-bottom: 3px double #000; padding-bottom: 10px; margin-bottom: 18px;">
+        <h2 style="font-size: 16px; font-weight: bold; text-transform: uppercase; margin: 0;">${escapeHtml(p.kategori)}</h2>
+        <p style="font-size: 13px; font-weight: bold; margin: 4px 0 0 0;">${escapeHtml(p.judul_kegiatan)}</p>
+        ${p.nomor_dokumen ? `<p style="font-size: 11px; margin: 2px 0 0 0;">Nomor: ${escapeHtml(p.nomor_dokumen)}</p>` : ''}
+      </div>
+      <div style="font-size: 12px; line-height: 1.65; white-space: pre-line; text-align: justify;">${escapeHtml(p.isi_teks || '')}</div>
+      ${buildSingleKsSignatureHtml(sig.ks, p.tanggal)}
+    </div>
+  `;
+  triggerPrintReport(html);
+}
+
+// =========================================================================
+// 7B. ADMINISTRASI SURAT MASUK & SURAT KELUAR (SUPER ADMIN / KS)
+// =========================================================================
+async function renderSuratSekolah(el) {
+  let query = supabaseClient.from('surat_sekolah').select('*').order('tanggal_terima_kirim', { ascending: false }).order('created_at', { ascending: false });
+  if (suratJenisFilter !== 'ALL') {
+    query = query.eq('jenis_surat', suratJenisFilter);
+  }
+  const { data: list } = await query;
+  (list || []).forEach(s => itemCache[`surat_${s.id}`] = s);
+
+  const today = new Date().toISOString().split('T')[0];
+
+  el.innerHTML = `
+    <div class="bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
+      <h3 class="text-base font-bold text-slate-800 mb-3">Catat Agenda Surat Masuk / Surat Keluar</h3>
+      <form onsubmit="addSuratSekolah(event)" class="grid grid-cols-1 md:grid-cols-4 gap-3 bg-slate-50 p-4 rounded-xl">
+        <div>
+          <label class="text-[11px] font-semibold text-slate-600">Jenis Surat</label>
+          <select id="sr-jenis" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs font-semibold">
+            <option value="Surat Masuk">Surat Masuk</option>
+            <option value="Surat Keluar">Surat Keluar</option>
+          </select>
+        </div>
+        <div>
+          <label class="text-[11px] font-semibold text-slate-600">Nomor Agenda</label>
+          <input id="sr-agenda" placeholder="Contoh: 001/SM/2026" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs" />
+        </div>
+        <div>
+          <label class="text-[11px] font-semibold text-slate-600">Nomor Surat</label>
+          <input id="sr-nomor" placeholder="Nomor Resmi Surat" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs" required />
+        </div>
+        <div>
+          <label class="text-[11px] font-semibold text-slate-600">Tanggal Surat</label>
+          <input type="date" id="sr-tgl-surat" value="${today}" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs" required />
+        </div>
+        <div>
+          <label class="text-[11px] font-semibold text-slate-600">Tanggal Diterima / Dikirim</label>
+          <input type="date" id="sr-tgl-tk" value="${today}" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs" required />
+        </div>
+        <div>
+          <label class="text-[11px] font-semibold text-slate-600">Pengirim (Masuk) / Tujuan (Keluar)</label>
+          <input id="sr-pihak" placeholder="Contoh: Dinas Pendidikan Kab." class="w-full mt-1 px-3 py-2 border rounded-lg text-xs" required />
+        </div>
+        <div class="md:col-span-2">
+          <label class="text-[11px] font-semibold text-slate-600">Perihal / Isi Ringkas Surat</label>
+          <input id="sr-perihal" placeholder="Perihal surat" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs" required />
+        </div>
+        <div class="md:col-span-2">
+          <label class="text-[11px] font-semibold text-slate-600">Link Scan / Arsip Google Drive (Opsional)</label>
+          <input type="url" id="sr-link" placeholder="https://drive.google.com/..." class="w-full mt-1 px-3 py-2 border rounded-lg text-xs" />
+        </div>
+        <div class="md:col-span-2">
+          <label class="text-[11px] font-semibold text-slate-600">Keterangan / Disposisi</label>
+          <input id="sr-ket" placeholder="Catatan tindak lanjut / disposisi KS" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs" />
+        </div>
+        <div class="md:col-span-4 flex justify-end">
+          <button type="submit" class="bg-emerald-600 hover:bg-emerald-700 text-white px-5 py-2.5 rounded-lg text-xs font-semibold">
+            + Simpan ke Buku Agenda Surat
+          </button>
+        </div>
+      </form>
+    </div>
+
+    <div class="bg-white p-6 rounded-xl border border-slate-200 shadow-sm overflow-x-auto">
+      <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+        <div class="flex items-center gap-2">
+          <span class="text-xs font-bold text-slate-600">Tampilkan:</span>
+          ${['ALL', 'Surat Masuk', 'Surat Keluar'].map(opt => `
+            <button onclick="suratJenisFilter = '${opt}'; navigate('surat_sekolah')"
+              class="px-3 py-1.5 rounded-lg text-xs font-semibold transition ${suratJenisFilter === opt ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}">
+              ${opt === 'ALL' ? 'Semua Surat' : opt}
+            </button>
+          `).join('')}
+        </div>
+        <button onclick="cetakAgendaSurat()" class="inline-flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2 rounded-lg text-xs font-semibold">
+          <i data-lucide="printer" class="w-3.5 h-3.5"></i> Cetak Buku Agenda Surat
+        </button>
+      </div>
+
+      <table class="w-full text-left border-collapse text-xs">
+        <thead>
+          <tr class="bg-slate-100 text-slate-600 border-b">
+            <th class="p-3">Jenis & No. Agenda</th>
+            <th class="p-3">Nomor & Tgl Surat</th>
+            <th class="p-3">Tgl Terima/Kirim</th>
+            <th class="p-3">Pengirim / Tujuan</th>
+            <th class="p-3">Perihal & Keterangan</th>
+            <th class="p-3">Arsip</th>
+            <th class="p-3 text-right">Aksi</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${(list || []).length === 0 ? `<tr><td colspan="7" class="p-4 text-center text-slate-400">Belum ada data surat masuk maupun surat keluar.</td></tr>` :
+            list.map(s => {
+              const isMasuk = s.jenis_surat === 'Surat Masuk';
+              return `
+                <tr class="border-b hover:bg-slate-50 align-top">
+                  <td class="p-3 whitespace-nowrap">
+                    <span class="px-2 py-0.5 rounded font-semibold ${isMasuk ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}">${escapeHtml(s.jenis_surat)}</span>
+                    <div class="text-[11px] text-slate-500 mt-1">Agenda: ${escapeHtml(s.nomor_agenda || '-')}</div>
+                  </td>
+                  <td class="p-3">
+                    <div class="font-bold text-slate-800">${escapeHtml(s.nomor_surat)}</div>
+                    <div class="text-[11px] text-slate-500">Tgl Surat: ${escapeHtml(s.tanggal_surat)}</div>
+                  </td>
+                  <td class="p-3 whitespace-nowrap">${escapeHtml(s.tanggal_terima_kirim)}</td>
+                  <td class="p-3 font-semibold">${escapeHtml(s.pengirim_atau_tujuan)}</td>
+                  <td class="p-3">
+                    <div class="font-medium">${escapeHtml(s.perihal)}</div>
+                    ${s.keterangan ? `<div class="text-[11px] text-slate-500 italic mt-0.5">${escapeHtml(s.keterangan)}</div>` : ''}
+                  </td>
+                  <td class="p-3 whitespace-nowrap">
+                    ${s.link_drive ? `<a href="${escapeHtml(s.link_drive)}" target="_blank" class="text-blue-600 underline font-semibold">Buka Drive</a>` : '-'}
+                  </td>
+                  <td class="p-3 text-right space-x-2 whitespace-nowrap">
+                    <button onclick="editSuratSekolah('${s.id}')" class="text-blue-600 hover:underline font-semibold">Edit</button>
+                    <button onclick="deleteRecord('surat_sekolah', '${s.id}')" class="text-rose-600 hover:underline font-semibold">Hapus</button>
+                  </td>
+                </tr>
+              `;
+            }).join('')}
+        </tbody>
+      </table>
+    </div>
+  `;
+}
+
+async function addSuratSekolah(e) {
+  e.preventDefault();
+  const { error } = await supabaseClient.from('surat_sekolah').insert({
+    jenis_surat: document.getElementById('sr-jenis').value,
+    nomor_agenda: document.getElementById('sr-agenda').value,
+    nomor_surat: document.getElementById('sr-nomor').value,
+    tanggal_surat: document.getElementById('sr-tgl-surat').value,
+    tanggal_terima_kirim: document.getElementById('sr-tgl-tk').value,
+    pengirim_atau_tujuan: document.getElementById('sr-pihak').value,
+    perihal: document.getElementById('sr-perihal').value,
+    link_drive: document.getElementById('sr-link').value,
+    keterangan: document.getElementById('sr-ket').value
+  });
+  if (error) return showToast('Gagal menyimpan surat: ' + error.message, true);
+  showToast('Data surat berhasil dicatat');
+  await navigate('surat_sekolah');
+}
+
+function editSuratSekolah(id) {
+  const s = itemCache[`surat_${id}`];
+  if (!s) return;
+  openEditModal('Edit Data Surat', `
+    <div class="grid grid-cols-2 gap-2">
+      <div>
+        <label class="text-xs font-semibold text-slate-600">Jenis Surat</label>
+        <select id="edit-sr-jenis" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs">
+          <option value="Surat Masuk" ${s.jenis_surat === 'Surat Masuk' ? 'selected' : ''}>Surat Masuk</option>
+          <option value="Surat Keluar" ${s.jenis_surat === 'Surat Keluar' ? 'selected' : ''}>Surat Keluar</option>
+        </select>
+      </div>
+      <div>
+        <label class="text-xs font-semibold text-slate-600">Nomor Agenda</label>
+        <input id="edit-sr-agenda" value="${escapeHtml(s.nomor_agenda || '')}" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs" />
+      </div>
+    </div>
+    <div>
+      <label class="text-xs font-semibold text-slate-600">Nomor Surat</label>
+      <input id="edit-sr-nomor" value="${escapeHtml(s.nomor_surat)}" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs" required />
+    </div>
+    <div class="grid grid-cols-2 gap-2">
+      <div>
+        <label class="text-xs font-semibold text-slate-600">Tanggal Surat</label>
+        <input type="date" id="edit-sr-tgl-surat" value="${escapeHtml(s.tanggal_surat)}" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs" required />
+      </div>
+      <div>
+        <label class="text-xs font-semibold text-slate-600">Tanggal Terima / Kirim</label>
+        <input type="date" id="edit-sr-tgl-tk" value="${escapeHtml(s.tanggal_terima_kirim)}" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs" required />
+      </div>
+    </div>
+    <div>
+      <label class="text-xs font-semibold text-slate-600">Pengirim / Tujuan Surat</label>
+      <input id="edit-sr-pihak" value="${escapeHtml(s.pengirim_atau_tujuan)}" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs" required />
+    </div>
+    <div>
+      <label class="text-xs font-semibold text-slate-600">Perihal</label>
+      <input id="edit-sr-perihal" value="${escapeHtml(s.perihal)}" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs" required />
+    </div>
+    <div>
+      <label class="text-xs font-semibold text-slate-600">Link Google Drive</label>
+      <input id="edit-sr-link" value="${escapeHtml(s.link_drive || '')}" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs" />
+    </div>
+    <div>
+      <label class="text-xs font-semibold text-slate-600">Keterangan / Disposisi</label>
+      <input id="edit-sr-ket" value="${escapeHtml(s.keterangan || '')}" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs" />
+    </div>
+  `, async () => {
+    await supabaseClient.from('surat_sekolah').update({
+      jenis_surat: document.getElementById('edit-sr-jenis').value,
+      nomor_agenda: document.getElementById('edit-sr-agenda').value,
+      nomor_surat: document.getElementById('edit-sr-nomor').value,
+      tanggal_surat: document.getElementById('edit-sr-tgl-surat').value,
+      tanggal_terima_kirim: document.getElementById('edit-sr-tgl-tk').value,
+      pengirim_atau_tujuan: document.getElementById('edit-sr-pihak').value,
+      perihal: document.getElementById('edit-sr-perihal').value,
+      link_drive: document.getElementById('edit-sr-link').value,
+      keterangan: document.getElementById('edit-sr-ket').value
+    }).eq('id', s.id);
+    closeEditModal();
+    showToast('Data surat diperbarui');
+    await navigate('surat_sekolah');
+  });
+}
+
+async function cetakAgendaSurat() {
+  let query = supabaseClient.from('surat_sekolah').select('*').order('tanggal_terima_kirim', { ascending: true });
+  if (suratJenisFilter !== 'ALL') query = query.eq('jenis_surat', suratJenisFilter);
+
+  const [{ data: list }, sig] = await Promise.all([query, fetchSignatureInfo(null)]);
+  const rows = list || [];
+  if (rows.length === 0) return showToast('Tidak ada data surat untuk dicetak', true);
+
+  const judul = suratJenisFilter === 'ALL' ? 'BUKU AGENDA SURAT MASUK & SURAT KELUAR' : `BUKU AGENDA ${suratJenisFilter.toUpperCase()}`;
+  const todayStr = new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
+
+  const html = `
+    <div style="padding: 12px 18px;">
+      <div style="text-align: center; border-bottom: 3px double #000; padding-bottom: 10px; margin-bottom: 14px;">
+        <h2 style="font-size: 16px; font-weight: bold; margin: 0;">${judul}</h2>
+      </div>
+      <table style="font-size: 11px;">
+        <thead>
+          <tr style="background-color: #f1f5f9;">
+            <th style="padding: 5px; width: 30px; text-align: center;">No</th>
+            <th style="padding: 5px; width: 85px;">Jenis</th>
+            <th style="padding: 5px; width: 80px;">No. Agenda</th>
+            <th style="padding: 5px; width: 110px;">Nomor & Tgl Surat</th>
+            <th style="padding: 5px; width: 80px;">Tgl Terima/Kirim</th>
+            <th style="padding: 5px; width: 130px;">Pengirim / Tujuan</th>
+            <th style="padding: 5px;">Perihal & Keterangan</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${rows.map((s, idx) => `
+            <tr>
+              <td style="padding: 5px; text-align: center;">${idx + 1}</td>
+              <td style="padding: 5px;">${escapeHtml(s.jenis_surat)}</td>
+              <td style="padding: 5px;">${escapeHtml(s.nomor_agenda || '-')}</td>
+              <td style="padding: 5px;"><b>${escapeHtml(s.nomor_surat)}</b><br/>${escapeHtml(s.tanggal_surat)}</td>
+              <td style="padding: 5px;">${escapeHtml(s.tanggal_terima_kirim)}</td>
+              <td style="padding: 5px;">${escapeHtml(s.pengirim_atau_tujuan)}</td>
+              <td style="padding: 5px;">${escapeHtml(s.perihal)}${s.keterangan ? `<br/><i>Ket: ${escapeHtml(s.keterangan)}</i>` : ''}</td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>
+      ${buildSingleKsSignatureHtml(sig.ks, todayStr)}
+    </div>
+  `;
+  triggerPrintReport(html);
+}
+
+// =========================================================================
+// 7C. SUPERVISI GURU
+// =========================================================================
 async function renderSupervisiGuru(el) {
   const [{ data: guruList }, { data: supList }] = await Promise.all([
     supabaseClient.from('guru').select('*').order('nama_lengkap', { ascending: true }),
     supabaseClient.from('supervisi_guru').select('*').order('tanggal_supervisi', { ascending: false })
   ]);
+  (supList || []).forEach(s => itemCache[`sup_${s.id}`] = s);
 
   el.innerHTML = `
     <div class="bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
@@ -1263,7 +1671,7 @@ async function renderSupervisiGuru(el) {
           <option value="">-- Pilih Guru yang Disupervisi --</option>
           ${(guruList || []).map(g => {
             const ket = g.jenis_guru === 'wali_kelas' ? `Wali Kelas ${g.kelas_ampu}` : g.mapel_ampu;
-            return `<option value="${g.nama_lengkap}|${ket}">${g.nama_lengkap} (${ket})</option>`;
+            return `<option value="${escapeHtml(g.nama_lengkap)}|${escapeHtml(ket)}">${escapeHtml(g.nama_lengkap)} (${escapeHtml(ket)})</option>`;
           }).join('')}
         </select>
         <input type="date" id="sup-tgl" class="px-3 py-2 border rounded-lg text-xs" required />
@@ -1294,13 +1702,13 @@ async function renderSupervisiGuru(el) {
               const avg = ((Number(s.skor_perencanaan) + Number(s.skor_pelaksanaan) + Number(s.skor_penilaian)) / 3).toFixed(1);
               return `
                 <tr class="border-b hover:bg-slate-50">
-                  <td class="p-3">${s.tanggal_supervisi}</td>
-                  <td class="p-3 font-semibold">${s.nama_guru}</td>
-                  <td class="p-3">${s.keterangan_ampu}</td>
+                  <td class="p-3">${escapeHtml(s.tanggal_supervisi)}</td>
+                  <td class="p-3 font-semibold">${escapeHtml(s.nama_guru)}</td>
+                  <td class="p-3">${escapeHtml(s.keterangan_ampu)}</td>
                   <td class="p-3"><span class="px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded font-bold">${avg}</span></td>
-                  <td class="p-3">${s.catatan_temuan} — <i>${s.rekomendasi}</i></td>
+                  <td class="p-3">${escapeHtml(s.catatan_temuan)} — <i>${escapeHtml(s.rekomendasi)}</i></td>
                   <td class="p-3 text-right space-x-2">
-                    <button onclick='editSupervisi(${JSON.stringify(s)})' class="text-blue-600 hover:underline font-semibold">Edit</button>
+                    <button onclick="editSupervisi('${s.id}')" class="text-blue-600 hover:underline font-semibold">Edit</button>
                     <button onclick="deleteRecord('supervisi_guru', '${s.id}')" class="text-rose-600 hover:underline font-semibold">Hapus</button>
                   </td>
                 </tr>
@@ -1330,11 +1738,13 @@ async function addSupervisi(e) {
   await navigate('supervisi_guru');
 }
 
-function editSupervisi(s) {
+function editSupervisi(id) {
+  const s = itemCache[`sup_${id}`];
+  if (!s) return;
   openEditModal('Edit Hasil Supervisi Guru', `
     <div>
       <label class="text-xs font-semibold text-slate-600">Tanggal Supervisi</label>
-      <input type="date" id="edit-sup-tgl" value="${s.tanggal_supervisi}" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs" required />
+      <input type="date" id="edit-sup-tgl" value="${escapeHtml(s.tanggal_supervisi)}" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs" required />
     </div>
     <div class="grid grid-cols-3 gap-2">
       <div>
@@ -1352,11 +1762,11 @@ function editSupervisi(s) {
     </div>
     <div>
       <label class="text-xs font-semibold text-slate-600">Catatan Temuan</label>
-      <input id="edit-sup-temuan" value="${s.catatan_temuan}" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs" required />
+      <input id="edit-sup-temuan" value="${escapeHtml(s.catatan_temuan)}" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs" required />
     </div>
     <div>
       <label class="text-xs font-semibold text-slate-600">Rekomendasi</label>
-      <input id="edit-sup-rekom" value="${s.rekomendasi}" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs" required />
+      <input id="edit-sup-rekom" value="${escapeHtml(s.rekomendasi)}" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs" required />
     </div>
   `, async () => {
     await supabaseClient.from('supervisi_guru').update({
@@ -1379,7 +1789,7 @@ function editSupervisi(s) {
 async function renderMonitoringGuru(el) {
   let qJurnal = supabaseClient.from('jurnal_guru').select('*').order('tanggal', { ascending: false }).order('created_at', { ascending: false });
   let qPerangkat = supabaseClient.from('perangkat_pembelajaran').select('*').order('created_at', { ascending: false });
-  let qNilai = supabaseClient.from('nilai_siswa').select('*, siswa(nama_lengkap, agama)');
+  let qNilai = supabaseClient.from('nilai_semester').select('*, siswa(nama_lengkap, agama)').order('kelas', { ascending: true });
 
   if (monitorKelasFilter !== 'ALL') {
     qJurnal = qJurnal.eq('kelas', Number(monitorKelasFilter));
@@ -1388,6 +1798,7 @@ async function renderMonitoringGuru(el) {
   }
 
   const [{ data: jurnalList }, { data: perangkatList }, { data: nilaiList }] = await Promise.all([qJurnal, qPerangkat, qNilai]);
+  (jurnalList || []).forEach(j => itemCache[`jurnal_${j.id}`] = j);
   const defaultMonth = getDefaultMonthString();
 
   el.innerHTML = `
@@ -1400,7 +1811,7 @@ async function renderMonitoringGuru(el) {
         </select>
       </div>
       <div class="flex flex-wrap items-center gap-2 bg-slate-50 px-3 py-1.5 rounded-lg border border-slate-200">
-        <span class="text-xs font-semibold text-slate-600">Bulan Rekap:</span>
+        <span class="text-xs font-semibold text-slate-600">Bulan Rekap Jurnal:</span>
         <input type="month" id="ks-rekap-jurnal-bulan" value="${defaultMonth}" class="px-2 py-1 border rounded text-xs font-semibold bg-white" />
         <button onclick="cetakRekapJurnalBulananKS()" class="inline-flex items-center gap-1.5 bg-slate-900 hover:bg-slate-800 text-white px-3 py-1.5 rounded-lg text-xs font-semibold transition">
           <i data-lucide="printer" class="w-3.5 h-3.5"></i> Cetak Rekap Jurnal Bulanan
@@ -1430,24 +1841,24 @@ async function renderMonitoringGuru(el) {
             jurnalList.map(j => `
               <tr class="border-b hover:bg-slate-50 align-top">
                 <td class="p-3 whitespace-nowrap">
-                  <div class="font-semibold">${j.tanggal}</div>
-                  <div class="text-[11px] text-slate-500">Jam ke: ${j.jam_ke || '-'}</div>
+                  <div class="font-semibold">${escapeHtml(j.tanggal)}</div>
+                  <div class="text-[11px] text-slate-500">Jam ke: ${escapeHtml(j.jam_ke || '-')}</div>
                 </td>
                 <td class="p-3">
-                  <div class="font-semibold">${j.guru_nama}</div>
+                  <div class="font-semibold">${escapeHtml(j.guru_nama)}</div>
                   <span class="inline-block mt-0.5 px-2 py-0.5 bg-slate-200 rounded text-[11px] font-bold">Kelas ${j.kelas}</span>
                 </td>
                 <td class="p-3">
-                  <div class="font-bold text-emerald-700">${j.mata_pelajaran}</div>
-                  <div class="mt-0.5">${j.materi_pokok}</div>
+                  <div class="font-bold text-emerald-700">${escapeHtml(j.mata_pelajaran)}</div>
+                  <div class="mt-0.5">${escapeHtml(j.materi_pokok)}</div>
                 </td>
                 <td class="p-3 max-w-xs">
-                  <p>${j.kegiatan_pembelajaran}</p>
-                  ${j.catatan_refleksi ? `<p class="mt-1 text-[11px] text-slate-500 italic">Refleksi: ${j.catatan_refleksi}</p>` : ''}
+                  <p>${escapeHtml(j.kegiatan_pembelajaran)}</p>
+                  ${j.catatan_refleksi ? `<p class="mt-1 text-[11px] text-slate-500 italic">Refleksi: ${escapeHtml(j.catatan_refleksi)}</p>` : ''}
                 </td>
                 <td class="p-3">
-                  <div class="text-[11px] text-slate-700 mb-1">${j.catatan_ks || '<span class="text-slate-400 italic">Belum ada catatan</span>'}</div>
-                  <button onclick='beriCatatanJurnalKS(${JSON.stringify(j)})' class="text-blue-600 hover:underline font-semibold text-[11px]">+ Tulis Catatan</button>
+                  <div class="text-[11px] text-slate-700 mb-1">${j.catatan_ks ? escapeHtml(j.catatan_ks) : '<span class="text-slate-400 italic">Belum ada catatan</span>'}</div>
+                  <button onclick="beriCatatanJurnalKS('${j.id}')" class="text-blue-600 hover:underline font-semibold text-[11px]">+ Tulis Catatan</button>
                 </td>
                 <td class="p-3">
                   <select onchange="verifikasiJurnal('${j.id}', this.value)" class="px-2 py-1 border rounded text-xs font-semibold">
@@ -1480,10 +1891,10 @@ async function renderMonitoringGuru(el) {
             perangkatList.map(p => `
               <tr class="border-b hover:bg-slate-50">
                 <td class="p-3 font-bold">Kelas ${p.kelas}</td>
-                <td class="p-3">${p.guru_nama}</td>
-                <td class="p-3">${p.jenis_dokumen} — <b>${p.mata_pelajaran}</b></td>
+                <td class="p-3">${escapeHtml(p.guru_nama)}</td>
+                <td class="p-3">${escapeHtml(p.jenis_dokumen)} — <b>${escapeHtml(p.mata_pelajaran)}</b></td>
                 <td class="p-3">
-                  <a href="${p.link_drive}" target="_blank" class="inline-flex items-center gap-1 bg-blue-600 hover:bg-blue-700 text-white px-3 py-1 rounded-lg font-semibold">
+                  <a href="${escapeHtml(p.link_drive)}" target="_blank" class="inline-flex items-center gap-1 bg-blue-600 hover:bg-blue-700 text-white px-3 py-1 rounded-lg font-semibold">
                     <i data-lucide="external-link" class="w-3.5 h-3.5"></i> Buka Drive
                   </a>
                 </td>
@@ -1500,28 +1911,32 @@ async function renderMonitoringGuru(el) {
       </table>
     </div>
 
-    <!-- 3. REKAPITULASI NILAI SISWA -->
+    <!-- 3. REKAPITULASI NILAI SEMESTER SISWA -->
     <div class="bg-white p-6 rounded-xl border border-slate-200 shadow-sm overflow-x-auto">
-      <h3 class="text-sm font-bold text-slate-800 mb-3">3. Rekapitulasi Nilai Siswa</h3>
+      <h3 class="text-sm font-bold text-slate-800 mb-3">3. Rekapitulasi Nilai Semester Siswa</h3>
       <table class="w-full text-left border-collapse text-xs">
         <thead>
           <tr class="bg-slate-100 text-slate-600 border-b">
             <th class="p-3">Kelas</th>
+            <th class="p-3">Tahun Ajaran / Semester</th>
             <th class="p-3">Nama Siswa</th>
-            <th class="p-3">Agama</th>
             <th class="p-3">Mata Pelajaran</th>
-            <th class="p-3 text-center">Nilai Akhir</th>
+            <th class="p-3 text-center">ASTS</th>
+            <th class="p-3 text-center">ASAS</th>
+            <th class="p-3 text-center">Rata-rata</th>
           </tr>
         </thead>
         <tbody>
-          ${(nilaiList || []).length === 0 ? `<tr><td colspan="5" class="p-4 text-center text-slate-400">Belum ada data nilai siswa.</td></tr>` :
+          ${(nilaiList || []).length === 0 ? `<tr><td colspan="7" class="p-4 text-center text-slate-400">Belum ada data nilai semester siswa.</td></tr>` :
             nilaiList.map(n => `
               <tr class="border-b hover:bg-slate-50">
                 <td class="p-3 font-bold">Kelas ${n.kelas}</td>
-                <td class="p-3">${n.siswa ? n.siswa.nama_lengkap : '-'}</td>
-                <td class="p-3">${n.siswa ? n.siswa.agama : '-'}</td>
-                <td class="p-3 font-semibold">${n.mata_pelajaran}</td>
-                <td class="p-3 text-center font-bold text-emerald-700">${n.nilai_akhir}</td>
+                <td class="p-3">${escapeHtml(n.tahun_ajaran)} — ${escapeHtml(n.semester)}</td>
+                <td class="p-3 font-semibold">${n.siswa ? escapeHtml(n.siswa.nama_lengkap) : '-'}</td>
+                <td class="p-3">${escapeHtml(n.mata_pelajaran)}</td>
+                <td class="p-3 text-center">${n.asts ?? '-'}</td>
+                <td class="p-3 text-center">${n.asas ?? '-'}</td>
+                <td class="p-3 text-center font-bold text-emerald-700">${n.nilai_akhir ?? '-'}</td>
               </tr>
             `).join('')}
         </tbody>
@@ -1582,13 +1997,13 @@ async function cetakRekapJurnalBulananKS() {
           ${rows.map((j, idx) => `
             <tr>
               <td style="padding: 5px; text-align: center;">${idx + 1}</td>
-              <td style="padding: 5px;">${j.tanggal}</td>
-              <td style="padding: 5px; text-align: center;">${j.jam_ke || '-'}</td>
+              <td style="padding: 5px;">${escapeHtml(j.tanggal)}</td>
+              <td style="padding: 5px; text-align: center;">${escapeHtml(j.jam_ke || '-')}</td>
               <td style="padding: 5px; text-align: center;">${j.kelas}</td>
-              <td style="padding: 5px;"><b>${j.guru_nama}</b><br/>${j.mata_pelajaran}</td>
-              <td style="padding: 5px;">${j.materi_pokok}</td>
-              <td style="padding: 5px;">${j.kegiatan_pembelajaran}${j.catatan_refleksi ? `<br/><i>Refleksi: ${j.catatan_refleksi}</i>` : ''}</td>
-              <td style="padding: 5px;"><b>${j.status_verifikasi}</b>${j.catatan_ks ? `<br/>(${j.catatan_ks})` : ''}</td>
+              <td style="padding: 5px;"><b>${escapeHtml(j.guru_nama)}</b><br/>${escapeHtml(j.mata_pelajaran)}</td>
+              <td style="padding: 5px;">${escapeHtml(j.materi_pokok)}</td>
+              <td style="padding: 5px;">${escapeHtml(j.kegiatan_pembelajaran)}${j.catatan_refleksi ? `<br/><i>Refleksi: ${escapeHtml(j.catatan_refleksi)}</i>` : ''}</td>
+              <td style="padding: 5px;"><b>${escapeHtml(j.status_verifikasi)}</b>${j.catatan_ks ? `<br/>(${escapeHtml(j.catatan_ks)})` : ''}</td>
             </tr>
           `).join('')}
         </tbody>
@@ -1606,15 +2021,17 @@ async function verifikasiJurnal(id, status) {
   showToast(`Status jurnal diperbarui: ${status}`);
 }
 
-function beriCatatanJurnalKS(j) {
+function beriCatatanJurnalKS(id) {
+  const j = itemCache[`jurnal_${id}`];
+  if (!j) return;
   openEditModal('Catatan Pemeriksaan Jurnal Kepala Sekolah', `
     <div>
       <label class="text-xs font-semibold text-slate-600">Guru & Tanggal</label>
-      <p class="text-xs font-bold text-slate-800 mt-1">${j.guru_nama} — Kelas ${j.kelas} (${j.tanggal})</p>
+      <p class="text-xs font-bold text-slate-800 mt-1">${escapeHtml(j.guru_nama)} — Kelas ${j.kelas} (${escapeHtml(j.tanggal)})</p>
     </div>
     <div>
       <label class="text-xs font-semibold text-slate-600">Catatan / Arahan Kepala Sekolah</label>
-      <textarea id="edit-jurnal-ks-note" rows="3" placeholder="Tuliskan catatan apresiasi atau arahan tindak lanjut..." class="w-full mt-1 px-3 py-2 border rounded-lg text-xs">${j.catatan_ks || ''}</textarea>
+      <textarea id="edit-jurnal-ks-note" rows="3" placeholder="Tuliskan catatan apresiasi atau arahan tindak lanjut..." class="w-full mt-1 px-3 py-2 border rounded-lg text-xs">${escapeHtml(j.catatan_ks || '')}</textarea>
     </div>
   `, async () => {
     await supabaseClient.from('jurnal_guru').update({
@@ -1633,7 +2050,7 @@ async function verifikasiPerangkat(id, status) {
 }
 
 // =========================================================================
-// 9. MODUL JURNAL MENGAJAR HARIAN GURU + CETAK REKAP BULANAN BERTANDA TANGAN
+// 9. MODUL JURNAL MENGAJAR HARIAN GURU (WALI KELAS & GURU MAPEL)
 // =========================================================================
 async function renderJurnalGuru(el, lockedKelas, lockedMapel) {
   const { data: jurnalList } = await supabaseClient
@@ -1643,13 +2060,15 @@ async function renderJurnalGuru(el, lockedKelas, lockedMapel) {
     .order('tanggal', { ascending: false })
     .order('created_at', { ascending: false });
 
+  (jurnalList || []).forEach(j => itemCache[`jurnal_${j.id}`] = j);
+
   const today = new Date().toISOString().split('T')[0];
   const defaultMonth = getDefaultMonthString();
 
   el.innerHTML = `
     <div class="bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
       <h3 class="text-sm font-bold text-slate-800 mb-3">Tulis Jurnal Mengajar Harian</h3>
-      <form onsubmit="addJurnalGuru(event, ${lockedKelas}, ${lockedMapel ? `'${lockedMapel}'` : 'null'})" class="grid grid-cols-1 md:grid-cols-4 gap-3 bg-slate-50 p-4 rounded-xl">
+      <form onsubmit="addJurnalGuru(event, ${lockedKelas}, ${lockedMapel ? `'${escapeHtml(lockedMapel)}'` : 'null'})" class="grid grid-cols-1 md:grid-cols-4 gap-3 bg-slate-50 p-4 rounded-xl">
         <div>
           <label class="text-[11px] font-semibold text-slate-600">Tanggal Mengajar</label>
           <input type="date" id="jr-tgl" value="${today}" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs" required />
@@ -1676,7 +2095,7 @@ async function renderJurnalGuru(el, lockedKelas, lockedMapel) {
           </div>
           <div>
             <label class="text-[11px] font-semibold text-slate-600">Mata Pelajaran</label>
-            <input value="${lockedMapel}" disabled class="w-full mt-1 px-3 py-2 border bg-slate-200 text-slate-600 rounded-lg text-xs font-semibold" />
+            <input value="${escapeHtml(lockedMapel)}" disabled class="w-full mt-1 px-3 py-2 border bg-slate-200 text-slate-600 rounded-lg text-xs font-semibold" />
           </div>
         `}
         <div class="md:col-span-4">
@@ -1705,7 +2124,7 @@ async function renderJurnalGuru(el, lockedKelas, lockedMapel) {
         <div class="flex flex-wrap items-center gap-2 bg-slate-50 px-3 py-1.5 rounded-lg border border-slate-200">
           <span class="text-xs font-semibold text-slate-600">Pilih Bulan Cetak:</span>
           <input type="month" id="guru-rekap-jurnal-bulan" value="${defaultMonth}" class="px-2 py-1 border rounded text-xs font-semibold bg-white" />
-          <button onclick="cetakRekapJurnalBulananGuru(${lockedKelas}, ${lockedMapel ? `'${lockedMapel}'` : 'null'})"
+          <button onclick="cetakRekapJurnalBulananGuru(${lockedKelas}, ${lockedMapel ? `'${escapeHtml(lockedMapel)}'` : 'null'})"
             class="inline-flex items-center gap-1.5 bg-slate-900 hover:bg-slate-800 text-white px-3 py-1.5 rounded-lg text-xs font-semibold transition">
             <i data-lucide="printer" class="w-3.5 h-3.5"></i> Cetak Rekap Jurnal Bulanan
           </button>
@@ -1733,22 +2152,22 @@ async function renderJurnalGuru(el, lockedKelas, lockedMapel) {
               return `
                 <tr class="border-b hover:bg-slate-50 align-top">
                   <td class="p-3 whitespace-nowrap">
-                    <div class="font-semibold">${j.tanggal}</div>
-                    <div class="text-[11px] text-slate-500">Jam ke: ${j.jam_ke || '-'}</div>
+                    <div class="font-semibold">${escapeHtml(j.tanggal)}</div>
+                    <div class="text-[11px] text-slate-500">Jam ke: ${escapeHtml(j.jam_ke || '-')}</div>
                   </td>
                   ${!lockedKelas ? `<td class="p-3 font-bold">Kelas ${j.kelas}</td>` : ''}
-                  <td class="p-3 font-semibold">${j.mata_pelajaran}</td>
-                  <td class="p-3">${j.materi_pokok}</td>
+                  <td class="p-3 font-semibold">${escapeHtml(j.mata_pelajaran)}</td>
+                  <td class="p-3">${escapeHtml(j.materi_pokok)}</td>
                   <td class="p-3 max-w-xs">
-                    <p>${j.kegiatan_pembelajaran}</p>
-                    ${j.catatan_refleksi ? `<p class="mt-1 text-[11px] text-slate-500 italic">Refleksi: ${j.catatan_refleksi}</p>` : ''}
+                    <p>${escapeHtml(j.kegiatan_pembelajaran)}</p>
+                    ${j.catatan_refleksi ? `<p class="mt-1 text-[11px] text-slate-500 italic">Refleksi: ${escapeHtml(j.catatan_refleksi)}</p>` : ''}
                   </td>
                   <td class="p-3">
-                    <span class="px-2 py-0.5 rounded font-semibold ${badgeColor}">${j.status_verifikasi}</span>
-                    ${j.catatan_ks ? `<p class="mt-1 text-[11px] text-blue-700 bg-blue-50 p-1.5 rounded"><b>KS:</b> ${j.catatan_ks}</p>` : ''}
+                    <span class="px-2 py-0.5 rounded font-semibold ${badgeColor}">${escapeHtml(j.status_verifikasi)}</span>
+                    ${j.catatan_ks ? `<p class="mt-1 text-[11px] text-blue-700 bg-blue-50 p-1.5 rounded"><b>KS:</b> ${escapeHtml(j.catatan_ks)}</p>` : ''}
                   </td>
                   <td class="p-3 text-right space-x-2 whitespace-nowrap no-print">
-                    <button onclick='editJurnalGuru(${JSON.stringify(j)})' class="text-blue-600 hover:underline font-semibold">Edit</button>
+                    <button onclick="editJurnalGuru('${j.id}')" class="text-blue-600 hover:underline font-semibold">Edit</button>
                     <button onclick="deleteRecord('jurnal_guru', '${j.id}')" class="text-rose-600 hover:underline font-semibold">Hapus</button>
                   </td>
                 </tr>
@@ -1784,8 +2203,8 @@ async function cetakRekapJurnalBulananGuru(lockedKelas, lockedMapel) {
   }
 
   const subJudul = lockedKelas
-    ? `Kelas: <b>Kelas ${lockedKelas}</b> &nbsp;|&nbsp; Wali Kelas: <b>${currentUser.name}</b>`
-    : `Mata Pelajaran: <b>${lockedMapel}</b> &nbsp;|&nbsp; Guru Mapel: <b>${currentUser.name}</b>`;
+    ? `Kelas: <b>Kelas ${lockedKelas}</b> &nbsp;|&nbsp; Wali Kelas: <b>${escapeHtml(currentUser.name)}</b>`
+    : `Mata Pelajaran: <b>${escapeHtml(lockedMapel)}</b> &nbsp;|&nbsp; Guru Mapel: <b>${escapeHtml(currentUser.name)}</b>`;
 
   const html = `
     <div style="padding: 12px 18px;">
@@ -1811,13 +2230,13 @@ async function cetakRekapJurnalBulananGuru(lockedKelas, lockedMapel) {
           ${rows.map((j, idx) => `
             <tr>
               <td style="padding: 5px; text-align: center;">${idx + 1}</td>
-              <td style="padding: 5px;">${j.tanggal}</td>
-              <td style="padding: 5px; text-align: center;">${j.jam_ke || '-'}</td>
+              <td style="padding: 5px;">${escapeHtml(j.tanggal)}</td>
+              <td style="padding: 5px; text-align: center;">${escapeHtml(j.jam_ke || '-')}</td>
               ${!lockedKelas ? `<td style="padding: 5px; text-align: center;">Kelas ${j.kelas}</td>` : ''}
-              <td style="padding: 5px;">${j.mata_pelajaran}</td>
-              <td style="padding: 5px;">${j.materi_pokok}</td>
-              <td style="padding: 5px;">${j.kegiatan_pembelajaran}${j.catatan_refleksi ? `<br/><i>Refleksi: ${j.catatan_refleksi}</i>` : ''}</td>
-              <td style="padding: 5px;">${j.status_verifikasi}${j.catatan_ks ? `<br/><i>"${j.catatan_ks}"</i>` : ''}</td>
+              <td style="padding: 5px;">${escapeHtml(j.mata_pelajaran)}</td>
+              <td style="padding: 5px;">${escapeHtml(j.materi_pokok)}</td>
+              <td style="padding: 5px;">${escapeHtml(j.kegiatan_pembelajaran)}${j.catatan_refleksi ? `<br/><i>Refleksi: ${escapeHtml(j.catatan_refleksi)}</i>` : ''}</td>
+              <td style="padding: 5px;">${escapeHtml(j.status_verifikasi)}${j.catatan_ks ? `<br/><i>"${escapeHtml(j.catatan_ks)}"</i>` : ''}</td>
             </tr>
           `).join('')}
         </tbody>
@@ -1852,29 +2271,31 @@ async function addJurnalGuru(e, lockedKelas, lockedMapel) {
   await navigate(currentTab);
 }
 
-function editJurnalGuru(j) {
+function editJurnalGuru(id) {
+  const j = itemCache[`jurnal_${id}`];
+  if (!j) return;
   openEditModal('Edit Jurnal Mengajar Harian', `
     <div class="grid grid-cols-2 gap-2">
       <div>
         <label class="text-xs font-semibold text-slate-600">Tanggal</label>
-        <input type="date" id="edit-jr-tgl" value="${j.tanggal}" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs" required />
+        <input type="date" id="edit-jr-tgl" value="${escapeHtml(j.tanggal)}" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs" required />
       </div>
       <div>
         <label class="text-xs font-semibold text-slate-600">Jam Ke-</label>
-        <input id="edit-jr-jam" value="${j.jam_ke || ''}" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs" required />
+        <input id="edit-jr-jam" value="${escapeHtml(j.jam_ke || '')}" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs" required />
       </div>
     </div>
     <div>
       <label class="text-xs font-semibold text-slate-600">Materi Pokok / TP</label>
-      <input id="edit-jr-materi" value="${j.materi_pokok}" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs" required />
+      <input id="edit-jr-materi" value="${escapeHtml(j.materi_pokok)}" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs" required />
     </div>
     <div>
       <label class="text-xs font-semibold text-slate-600">Kegiatan Pembelajaran</label>
-      <textarea id="edit-jr-kegiatan" rows="3" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs" required>${j.kegiatan_pembelajaran}</textarea>
+      <textarea id="edit-jr-kegiatan" rows="3" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs" required>${escapeHtml(j.kegiatan_pembelajaran)}</textarea>
     </div>
     <div>
       <label class="text-xs font-semibold text-slate-600">Catatan / Refleksi</label>
-      <textarea id="edit-jr-refleksi" rows="2" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs">${j.catatan_refleksi || ''}</textarea>
+      <textarea id="edit-jr-refleksi" rows="2" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs">${escapeHtml(j.catatan_refleksi || '')}</textarea>
     </div>
   `, async () => {
     await supabaseClient.from('jurnal_guru').update({
@@ -1891,7 +2312,7 @@ function editJurnalGuru(j) {
 }
 
 // =========================================================================
-// 10. MODUL WALI KELAS (SISWA, PRESENSI + CETAK REKAP BULANAN, PERANGKAT, NILAI)
+// 10. MODUL WALI KELAS: SISWA, PRESENSI + SUB-MENU MUTASI SISWA
 // =========================================================================
 async function renderSiswaKelas(el, kelas) {
   const { data: siswaKelas } = await supabaseClient
@@ -1899,6 +2320,8 @@ async function renderSiswaKelas(el, kelas) {
     .select('*')
     .eq('kelas', kelas)
     .order('nama_lengkap', { ascending: true });
+
+  (siswaKelas || []).forEach(s => itemCache[`siswa_${s.id}`] = s);
 
   el.innerHTML = `
     <div class="bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
@@ -1911,12 +2334,7 @@ async function renderSiswaKelas(el, kelas) {
           <option value="P">Perempuan (P)</option>
         </select>
         <select id="s-agama" class="px-3 py-2 border rounded-lg text-xs font-semibold">
-          <option value="Islam">Islam</option>
-          <option value="Kristen">Kristen</option>
-          <option value="Katolik">Katolik</option>
-          <option value="Hindu">Hindu</option>
-          <option value="Buddha">Buddha</option>
-          <option value="Khonghucu">Khonghucu</option>
+          ${DAFTAR_AGAMA.map(a => `<option value="${a}">${a}</option>`).join('')}
         </select>
         <input id="s-wali" placeholder="Nama Orang Tua/Wali" class="px-3 py-2 border rounded-lg text-xs" />
         <button type="submit" class="bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold py-2">+ Simpan Siswa</button>
@@ -1941,13 +2359,13 @@ async function renderSiswaKelas(el, kelas) {
             siswaKelas.map((s, idx) => `
               <tr class="border-b hover:bg-slate-50">
                 <td class="p-3">${idx + 1}</td>
-                <td class="p-3">${s.nisn}</td>
-                <td class="p-3 font-semibold">${s.nama_lengkap}</td>
-                <td class="p-3">${s.jenis_kelamin}</td>
-                <td class="p-3"><span class="px-2 py-0.5 bg-amber-100 text-amber-800 rounded font-medium">${s.agama}</span></td>
-                <td class="p-3">${s.nama_wali || '-'}</td>
+                <td class="p-3">${escapeHtml(s.nisn)}</td>
+                <td class="p-3 font-semibold">${escapeHtml(s.nama_lengkap)}</td>
+                <td class="p-3">${escapeHtml(s.jenis_kelamin)}</td>
+                <td class="p-3"><span class="px-2 py-0.5 bg-amber-100 text-amber-800 rounded font-medium">${escapeHtml(s.agama)}</span></td>
+                <td class="p-3">${escapeHtml(s.nama_wali || '-')}</td>
                 <td class="p-3 text-right space-x-2">
-                  <button onclick='editSiswa(${JSON.stringify(s)}, false)' class="text-blue-600 hover:underline font-semibold">Edit</button>
+                  <button onclick="editSiswa('${s.id}', false)" class="text-blue-600 hover:underline font-semibold">Edit</button>
                   <button onclick="deleteRecord('siswa', '${s.id}')" class="text-rose-600 hover:underline font-semibold">Hapus</button>
                 </td>
               </tr>
@@ -1974,15 +2392,17 @@ async function addSiswa(e, lockedKelas) {
   await navigate(currentTab);
 }
 
-function editSiswa(s, allowChangeKelas) {
+function editSiswa(id, allowChangeKelas) {
+  const s = itemCache[`siswa_${id}`];
+  if (!s) return;
   openEditModal('Edit Biodata Siswa', `
     <div>
       <label class="text-xs font-semibold text-slate-600">NISN</label>
-      <input id="edit-s-nisn" value="${s.nisn}" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs" required />
+      <input id="edit-s-nisn" value="${escapeHtml(s.nisn)}" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs" required />
     </div>
     <div>
       <label class="text-xs font-semibold text-slate-600">Nama Lengkap</label>
-      <input id="edit-s-nama" value="${s.nama_lengkap}" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs" required />
+      <input id="edit-s-nama" value="${escapeHtml(s.nama_lengkap)}" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs" required />
     </div>
     <div class="grid grid-cols-2 gap-2">
       <div>
@@ -1995,7 +2415,7 @@ function editSiswa(s, allowChangeKelas) {
       <div>
         <label class="text-xs font-semibold text-slate-600">Agama</label>
         <select id="edit-s-agama" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs">
-          ${['Islam','Kristen','Katolik','Hindu','Buddha','Khonghucu'].map(a => `<option value="${a}" ${s.agama === a ? 'selected' : ''}>${a}</option>`).join('')}
+          ${DAFTAR_AGAMA.map(a => `<option value="${a}" ${s.agama === a ? 'selected' : ''}>${a}</option>`).join('')}
         </select>
       </div>
     </div>
@@ -2009,7 +2429,7 @@ function editSiswa(s, allowChangeKelas) {
     ` : ''}
     <div>
       <label class="text-xs font-semibold text-slate-600">Nama Orang Tua / Wali</label>
-      <input id="edit-s-wali" value="${s.nama_wali || ''}" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs" />
+      <input id="edit-s-wali" value="${escapeHtml(s.nama_wali || '')}" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs" />
     </div>
   `, async () => {
     const payload = {
@@ -2028,16 +2448,41 @@ function editSiswa(s, allowChangeKelas) {
   });
 }
 
-async function renderPresensiKelas(el, kelas) {
+// =========================================================================
+// 10B. PRESENSI HARIAN & SUB-MENU MUTASI SISWA (WALI KELAS)
+// =========================================================================
+async function renderPresensiDanMutasi(el, kelas) {
+  const subMenuHtml = `
+    <div class="bg-white p-2 rounded-xl border border-slate-200 shadow-sm flex flex-wrap gap-2">
+      <button onclick="presensiSubTab = 'harian'; navigate('presensi_kelas')"
+        class="flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold transition ${presensiSubTab === 'harian' ? 'bg-emerald-600 text-white shadow-xs' : 'text-slate-600 hover:bg-slate-100'}">
+        <i data-lucide="calendar-check" class="w-4 h-4"></i> Presensi Harian & Rekap Bulanan
+      </button>
+      <button onclick="presensiSubTab = 'mutasi'; navigate('presensi_kelas')"
+        class="flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold transition ${presensiSubTab === 'mutasi' ? 'bg-emerald-600 text-white shadow-xs' : 'text-slate-600 hover:bg-slate-100'}">
+        <i data-lucide="user-plus" class="w-4 h-4"></i> Mutasi & Laporan Keadaan Murid (Agama, L/P, Masuk/Keluar)
+      </button>
+    </div>
+  `;
+
+  if (presensiSubTab === 'mutasi') {
+    await renderSubMenuMutasiSiswa(el, kelas, subMenuHtml);
+    return;
+  }
+
   const [{ data: siswaKelas }, { data: presensiList }] = await Promise.all([
     supabaseClient.from('siswa').select('*').eq('kelas', kelas).order('nama_lengkap', { ascending: true }),
     supabaseClient.from('presensi_siswa').select('*, siswa(nama_lengkap)').eq('kelas', kelas).order('tanggal', { ascending: false })
   ]);
 
+  (presensiList || []).forEach(p => itemCache[`pres_${p.id}`] = p);
+
   const today = new Date().toISOString().split('T')[0];
   const defaultMonth = getDefaultMonthString();
 
   el.innerHTML = `
+    ${subMenuHtml}
+
     <div class="bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
       <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
         <h3 class="text-sm font-bold text-slate-800">Input / Edit Presensi Harian — Kelas ${kelas}</h3>
@@ -2055,8 +2500,8 @@ async function renderPresensiKelas(el, kelas) {
             <tbody>
               ${siswaKelas.map(s => `
                 <tr class="border-b">
-                  <td class="p-3 font-semibold">${s.nama_lengkap}</td>
-                  <td class="p-3 flex gap-4">
+                  <td class="p-3 font-semibold">${escapeHtml(s.nama_lengkap)}</td>
+                  <td class="p-3 flex flex-wrap gap-4">
                     <label class="flex items-center gap-1"><input type="radio" name="abs-${s.id}" value="H" checked /> Hadir (H)</label>
                     <label class="flex items-center gap-1 text-amber-600"><input type="radio" name="abs-${s.id}" value="S" /> Sakit (S)</label>
                     <label class="flex items-center gap-1 text-blue-600"><input type="radio" name="abs-${s.id}" value="I" /> Izin (I)</label>
@@ -2099,11 +2544,11 @@ async function renderPresensiKelas(el, kelas) {
           ${(presensiList || []).length === 0 ? `<tr><td colspan="4" class="p-4 text-center text-slate-400">Belum ada riwayat presensi.</td></tr>` :
             presensiList.map(p => `
               <tr class="border-b hover:bg-slate-50">
-                <td class="p-3">${p.tanggal}</td>
-                <td class="p-3 font-semibold">${p.siswa ? p.siswa.nama_lengkap : '-'}</td>
-                <td class="p-3 font-bold">${p.status}</td>
+                <td class="p-3">${escapeHtml(p.tanggal)}</td>
+                <td class="p-3 font-semibold">${p.siswa ? escapeHtml(p.siswa.nama_lengkap) : '-'}</td>
+                <td class="p-3 font-bold">${escapeHtml(p.status)}</td>
                 <td class="p-3 text-right space-x-2">
-                  <button onclick='editPresensiItem(${JSON.stringify(p)})' class="text-blue-600 hover:underline font-semibold">Edit</button>
+                  <button onclick="editPresensiItem('${p.id}')" class="text-blue-600 hover:underline font-semibold">Edit</button>
                   <button onclick="deleteRecord('presensi_siswa', '${p.id}')" class="text-rose-600 hover:underline font-semibold">Hapus</button>
                 </td>
               </tr>
@@ -2112,6 +2557,396 @@ async function renderPresensiKelas(el, kelas) {
       </table>
     </div>
   `;
+}
+
+async function renderSubMenuMutasiSiswa(el, kelas, subMenuHtml) {
+  const [{ data: siswaKelas }, { data: mutasiList }] = await Promise.all([
+    supabaseClient.from('siswa').select('*').eq('kelas', kelas).order('nama_lengkap', { ascending: true }),
+    supabaseClient.from('mutasi_siswa').select('*').eq('kelas', kelas).order('tanggal', { ascending: false })
+  ]);
+
+  const siswaArr = siswaKelas || [];
+  const mutasiArr = mutasiList || [];
+  const mutasiBulanIni = mutasiArr.filter(m => m.bulan === mutasiBulanFilter);
+
+  const jmlL = siswaArr.filter(s => s.jenis_kelamin === 'L').length;
+  const jmlP = siswaArr.filter(s => s.jenis_kelamin === 'P').length;
+  const totalAkhir = siswaArr.length;
+
+  const masukL = mutasiBulanIni.filter(m => m.jenis_mutasi === 'Masuk' && m.jenis_kelamin === 'L').length;
+  const masukP = mutasiBulanIni.filter(m => m.jenis_mutasi === 'Masuk' && m.jenis_kelamin === 'P').length;
+  const keluarL = mutasiBulanIni.filter(m => m.jenis_mutasi === 'Keluar' && m.jenis_kelamin === 'L').length;
+  const keluarP = mutasiBulanIni.filter(m => m.jenis_mutasi === 'Keluar' && m.jenis_kelamin === 'P').length;
+
+  const awalL = Math.max(0, jmlL - masukL + keluarL);
+  const awalP = Math.max(0, jmlP - masukP + keluarP);
+
+  const rekapAgama = DAFTAR_AGAMA.map(ag => ({
+    agama: ag,
+    L: siswaArr.filter(s => s.agama === ag && s.jenis_kelamin === 'L').length,
+    P: siswaArr.filter(s => s.agama === ag && s.jenis_kelamin === 'P').length,
+    total: siswaArr.filter(s => s.agama === ag).length
+  }));
+
+  const today = new Date().toISOString().split('T')[0];
+
+  el.innerHTML = `
+    ${subMenuHtml}
+
+    <!-- FILTER BULAN & TOMBOL CETAK LAPORAN MUTASI -->
+    <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-2">
+        <span class="text-xs font-bold text-slate-700">Bulan Pelaporan Mutasi:</span>
+        <input type="month" value="${mutasiBulanFilter}" onchange="mutasiBulanFilter = this.value; navigate('presensi_kelas')"
+          class="px-3 py-1.5 border rounded-lg text-xs font-semibold bg-slate-50" />
+      </div>
+      <button onclick="cetakLaporanMutasiBulanan(${kelas})"
+        class="inline-flex items-center gap-1.5 bg-slate-900 hover:bg-slate-800 text-white px-4 py-2 rounded-lg text-xs font-semibold transition">
+        <i data-lucide="printer" class="w-3.5 h-3.5"></i> Cetak Laporan Keadaan & Mutasi Murid
+      </button>
+    </div>
+
+    <!-- RINGKASAN KEADAAN MURID BERDASARKAN AGAMA, JENIS KELAMIN & MUTASI -->
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+        <h3 class="text-sm font-bold text-slate-800 mb-3">1. Keadaan Murid & Rekap Mutasi (${mutasiBulanFilter})</h3>
+        <table class="w-full text-left border-collapse text-xs">
+          <thead>
+            <tr class="bg-slate-100 text-slate-600 border-b">
+              <th class="p-2.5">Uraian Keadaan Murid</th>
+              <th class="p-2.5 text-center">L</th>
+              <th class="p-2.5 text-center">P</th>
+              <th class="p-2.5 text-center">Jumlah</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr class="border-b">
+              <td class="p-2.5">Keadaan Awal Bulan</td>
+              <td class="p-2.5 text-center">${awalL}</td>
+              <td class="p-2.5 text-center">${awalP}</td>
+              <td class="p-2.5 text-center font-semibold">${awalL + awalP}</td>
+            </tr>
+            <tr class="border-b text-emerald-700">
+              <td class="p-2.5 font-medium">Mutasi Masuk Bulan Ini (+)</td>
+              <td class="p-2.5 text-center">${masukL}</td>
+              <td class="p-2.5 text-center">${masukP}</td>
+              <td class="p-2.5 text-center font-bold">${masukL + masukP}</td>
+            </tr>
+            <tr class="border-b text-rose-700">
+              <td class="p-2.5 font-medium">Mutasi Keluar Bulan Ini (-)</td>
+              <td class="p-2.5 text-center">${keluarL}</td>
+              <td class="p-2.5 text-center">${keluarP}</td>
+              <td class="p-2.5 text-center font-bold">${keluarL + keluarP}</td>
+            </tr>
+            <tr class="bg-slate-50 font-bold text-slate-900">
+              <td class="p-2.5">Keadaan Akhir Bulan (Siswa Aktif)</td>
+              <td class="p-2.5 text-center">${jmlL}</td>
+              <td class="p-2.5 text-center">${jmlP}</td>
+              <td class="p-2.5 text-center text-emerald-700">${totalAkhir}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+        <h3 class="text-sm font-bold text-slate-800 mb-3">2. Jumlah Murid Aktif Berdasarkan Agama</h3>
+        <table class="w-full text-left border-collapse text-xs">
+          <thead>
+            <tr class="bg-slate-100 text-slate-600 border-b">
+              <th class="p-2.5">Agama</th>
+              <th class="p-2.5 text-center">Laki-laki (L)</th>
+              <th class="p-2.5 text-center">Perempuan (P)</th>
+              <th class="p-2.5 text-center">Total</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${rekapAgama.map(r => `
+              <tr class="border-b">
+                <td class="p-2.5 font-medium">${r.agama}</td>
+                <td class="p-2.5 text-center">${r.L}</td>
+                <td class="p-2.5 text-center">${r.P}</td>
+                <td class="p-2.5 text-center font-bold">${r.total}</td>
+              </tr>
+            `).join('')}
+            <tr class="bg-slate-50 font-bold">
+              <td class="p-2.5">Total Keseluruhan</td>
+              <td class="p-2.5 text-center">${jmlL}</td>
+              <td class="p-2.5 text-center">${jmlP}</td>
+              <td class="p-2.5 text-center text-emerald-700">${totalAkhir}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- FORM PENCATATAN MURID MASUK / KELUAR -->
+    <div class="bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
+      <h3 class="text-sm font-bold text-slate-800 mb-3">Catat Mutasi Murid (Masuk / Keluar) — Kelas ${kelas}</h3>
+      <form onsubmit="addMutasiSiswa(event, ${kelas})" class="grid grid-cols-1 md:grid-cols-4 gap-3 bg-slate-50 p-4 rounded-xl">
+        <div>
+          <label class="text-[11px] font-semibold text-slate-600">Jenis Mutasi</label>
+          <select id="mt-jenis" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs font-semibold">
+            <option value="Masuk">Murid Masuk (Pindahan Masuk / Baru)</option>
+            <option value="Keluar">Murid Keluar (Pindah / Mutasi Keluar)</option>
+          </select>
+        </div>
+        <div>
+          <label class="text-[11px] font-semibold text-slate-600">Tanggal Mutasi</label>
+          <input type="date" id="mt-tgl" value="${today}" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs" required />
+        </div>
+        <div>
+          <label class="text-[11px] font-semibold text-slate-600">Nama Lengkap Murid</label>
+          <input id="mt-nama" placeholder="Nama Siswa" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs" required />
+        </div>
+        <div>
+          <label class="text-[11px] font-semibold text-slate-600">NISN</label>
+          <input id="mt-nisn" placeholder="NISN Siswa" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs" />
+        </div>
+        <div>
+          <label class="text-[11px] font-semibold text-slate-600">Jenis Kelamin</label>
+          <select id="mt-jk" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs">
+            <option value="L">Laki-laki (L)</option>
+            <option value="P">Perempuan (P)</option>
+          </select>
+        </div>
+        <div>
+          <label class="text-[11px] font-semibold text-slate-600">Agama</label>
+          <select id="mt-agama" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs font-semibold">
+            ${DAFTAR_AGAMA.map(a => `<option value="${a}">${a}</option>`).join('')}
+          </select>
+        </div>
+        <div>
+          <label class="text-[11px] font-semibold text-slate-600">Asal Sekolah / Sekolah Tujuan</label>
+          <input id="mt-sekolah" placeholder="Nama SD Asal / Tujuan" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs" required />
+        </div>
+        <div>
+          <label class="text-[11px] font-semibold text-slate-600">Keterangan / No. Surat Pindah</label>
+          <input id="mt-ket" placeholder="Nomor surat pindah / alasan" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs" />
+        </div>
+        <div class="md:col-span-3 flex items-center">
+          <label class="inline-flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+            <input type="checkbox" id="mt-sync-siswa" checked class="rounded border-slate-300" />
+            <span>Otomatis perbarui daftar siswa aktif Kelas ${kelas} (tambahkan jika Masuk, hapus jika Keluar)</span>
+          </label>
+        </div>
+        <div class="flex justify-end">
+          <button type="submit" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white py-2 rounded-lg text-xs font-semibold">
+            + Simpan Data Mutasi
+          </button>
+        </div>
+      </form>
+    </div>
+
+    <!-- DAFTAR RIWAYAT MUTASI -->
+    <div class="bg-white p-6 rounded-xl border border-slate-200 shadow-sm overflow-x-auto">
+      <h3 class="text-sm font-bold text-slate-800 mb-3">Riwayat Mutasi Siswa Kelas ${kelas}</h3>
+      <table class="w-full text-left border-collapse text-xs">
+        <thead>
+          <tr class="bg-slate-100 text-slate-600 border-b">
+            <th class="p-3">Tanggal</th>
+            <th class="p-3">Jenis</th>
+            <th class="p-3">Nama Siswa (NISN)</th>
+            <th class="p-3">L/P</th>
+            <th class="p-3">Agama</th>
+            <th class="p-3">Asal / Tujuan Sekolah</th>
+            <th class="p-3">Keterangan</th>
+            <th class="p-3 text-right">Aksi</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${mutasiArr.length === 0 ? `<tr><td colspan="8" class="p-4 text-center text-slate-400">Belum ada catatan mutasi masuk maupun keluar di Kelas ${kelas}.</td></tr>` :
+            mutasiArr.map(m => `
+              <tr class="border-b hover:bg-slate-50">
+                <td class="p-3 whitespace-nowrap">${escapeHtml(m.tanggal)}</td>
+                <td class="p-3">
+                  <span class="px-2 py-0.5 rounded font-semibold ${m.jenis_mutasi === 'Masuk' ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'}">${escapeHtml(m.jenis_mutasi)}</span>
+                </td>
+                <td class="p-3 font-semibold">${escapeHtml(m.nama_siswa)} <span class="text-slate-400 font-normal">(${escapeHtml(m.nisn || '-')})</span></td>
+                <td class="p-3">${escapeHtml(m.jenis_kelamin)}</td>
+                <td class="p-3">${escapeHtml(m.agama)}</td>
+                <td class="p-3">${escapeHtml(m.asal_atau_tujuan || '-')}</td>
+                <td class="p-3">${escapeHtml(m.keterangan || '-')}</td>
+                <td class="p-3 text-right">
+                  <button onclick="deleteRecord('mutasi_siswa', '${m.id}')" class="text-rose-600 hover:underline font-semibold">Hapus</button>
+                </td>
+              </tr>
+            `).join('')}
+        </tbody>
+      </table>
+    </div>
+  `;
+}
+
+async function addMutasiSiswa(e, kelas) {
+  e.preventDefault();
+  const jenis = document.getElementById('mt-jenis').value;
+  const tanggal = document.getElementById('mt-tgl').value;
+  const bulan = tanggal.slice(0, 7);
+  const nama = document.getElementById('mt-nama').value.trim();
+  const nisn = document.getElementById('mt-nisn').value.trim();
+  const jk = document.getElementById('mt-jk').value;
+  const agama = document.getElementById('mt-agama').value;
+  const sekolah = document.getElementById('mt-sekolah').value.trim();
+  const ket = document.getElementById('mt-ket').value.trim();
+  const syncSiswa = document.getElementById('mt-sync-siswa').checked;
+
+  const { error } = await supabaseClient.from('mutasi_siswa').insert({
+    kelas,
+    bulan,
+    tanggal,
+    jenis_mutasi: jenis,
+    nama_siswa: nama,
+    nisn,
+    jenis_kelamin: jk,
+    agama,
+    asal_atau_tujuan: sekolah,
+    keterangan: ket
+  });
+
+  if (error) return showToast('Gagal menyimpan data mutasi: ' + error.message, true);
+
+  if (syncSiswa) {
+    if (jenis === 'Masuk') {
+      await supabaseClient.from('siswa').insert({
+        nisn: nisn || '-',
+        nama_lengkap: nama,
+        jenis_kelamin: jk,
+        agama,
+        kelas,
+        nama_wali: '-'
+      });
+    } else if (jenis === 'Keluar') {
+      if (nisn) {
+        await supabaseClient.from('siswa').delete().eq('kelas', kelas).eq('nisn', nisn);
+      } else {
+        await supabaseClient.from('siswa').delete().eq('kelas', kelas).ilike('nama_lengkap', nama);
+      }
+    }
+  }
+
+  mutasiBulanFilter = bulan;
+  showToast('Data mutasi murid berhasil dicatat');
+  await navigate('presensi_kelas');
+}
+
+async function cetakLaporanMutasiBulanan(kelas) {
+  const { bulanLabel, tanggalAkhirLabel } = getMonthRangeAndLabel(mutasiBulanFilter);
+
+  const [{ data: siswaKelas }, { data: mutasiList }, sig] = await Promise.all([
+    supabaseClient.from('siswa').select('*').eq('kelas', kelas),
+    supabaseClient.from('mutasi_siswa').select('*').eq('kelas', kelas).eq('bulan', mutasiBulanFilter).order('tanggal', { ascending: true }),
+    fetchSignatureInfo(kelas)
+  ]);
+
+  const siswaArr = siswaKelas || [];
+  const mutasiArr = mutasiList || [];
+
+  const jmlL = siswaArr.filter(s => s.jenis_kelamin === 'L').length;
+  const jmlP = siswaArr.filter(s => s.jenis_kelamin === 'P').length;
+  const masukL = mutasiArr.filter(m => m.jenis_mutasi === 'Masuk' && m.jenis_kelamin === 'L').length;
+  const masukP = mutasiArr.filter(m => m.jenis_mutasi === 'Masuk' && m.jenis_kelamin === 'P').length;
+  const keluarL = mutasiArr.filter(m => m.jenis_mutasi === 'Keluar' && m.jenis_kelamin === 'L').length;
+  const keluarP = mutasiArr.filter(m => m.jenis_mutasi === 'Keluar' && m.jenis_kelamin === 'P').length;
+  const awalL = Math.max(0, jmlL - masukL + keluarL);
+  const awalP = Math.max(0, jmlP - masukP + keluarP);
+
+  const rekapAgama = DAFTAR_AGAMA.map(ag => ({
+    agama: ag,
+    L: siswaArr.filter(s => s.agama === ag && s.jenis_kelamin === 'L').length,
+    P: siswaArr.filter(s => s.agama === ag && s.jenis_kelamin === 'P').length,
+    total: siswaArr.filter(s => s.agama === ag).length
+  }));
+
+  const html = `
+    <div style="padding: 12px 18px;">
+      <div style="text-align: center; border-bottom: 3px double #000; padding-bottom: 10px; margin-bottom: 14px;">
+        <h2 style="font-size: 15px; font-weight: bold; text-transform: uppercase; margin: 0;">LAPORAN BULANAN KEADAAN & MUTASI MURID</h2>
+        <p style="font-size: 12px; margin: 4px 0 0 0;">Kelas: <b>Kelas ${kelas}</b> &nbsp;|&nbsp; Bulan: <b>${bulanLabel}</b> &nbsp;|&nbsp; Wali Kelas: <b>${escapeHtml(sig.guru.nama_lengkap)}</b></p>
+      </div>
+
+      <p style="font-size: 12px; font-weight: bold; margin-bottom: 6px;">A. Rekapitulasi Keadaan Murid & Mutasi</p>
+      <table style="font-size: 11px; margin-bottom: 14px;">
+        <thead>
+          <tr style="background-color: #f1f5f9;">
+            <th style="padding: 5px; text-align: left;">Uraian</th>
+            <th style="padding: 5px; width: 65px; text-align: center;">Laki-laki</th>
+            <th style="padding: 5px; width: 65px; text-align: center;">Perempuan</th>
+            <th style="padding: 5px; width: 65px; text-align: center;">Jumlah</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td style="padding: 5px;">Keadaan Awal Bulan</td><td style="padding: 5px; text-align: center;">${awalL}</td><td style="padding: 5px; text-align: center;">${awalP}</td><td style="padding: 5px; text-align: center;">${awalL + awalP}</td></tr>
+          <tr><td style="padding: 5px;">Mutasi Masuk (+)</td><td style="padding: 5px; text-align: center;">${masukL}</td><td style="padding: 5px; text-align: center;">${masukP}</td><td style="padding: 5px; text-align: center;">${masukL + masukP}</td></tr>
+          <tr><td style="padding: 5px;">Mutasi Keluar (-)</td><td style="padding: 5px; text-align: center;">${keluarL}</td><td style="padding: 5px; text-align: center;">${keluarP}</td><td style="padding: 5px; text-align: center;">${keluarL + keluarP}</td></tr>
+          <tr style="font-weight: bold; background-color: #f8fafc;"><td style="padding: 5px;">Keadaan Akhir Bulan</td><td style="padding: 5px; text-align: center;">${jmlL}</td><td style="padding: 5px; text-align: center;">${jmlP}</td><td style="padding: 5px; text-align: center;">${jmlL + jmlP}</td></tr>
+        </tbody>
+      </table>
+
+      <p style="font-size: 12px; font-weight: bold; margin-bottom: 6px;">B. Jumlah Murid Menurut Agama</p>
+      <table style="font-size: 11px; margin-bottom: 14px;">
+        <thead>
+          <tr style="background-color: #f1f5f9;">
+            <th style="padding: 5px; text-align: left;">Agama</th>
+            <th style="padding: 5px; width: 65px; text-align: center;">Laki-laki</th>
+            <th style="padding: 5px; width: 65px; text-align: center;">Perempuan</th>
+            <th style="padding: 5px; width: 65px; text-align: center;">Jumlah</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${rekapAgama.map(r => `
+            <tr>
+              <td style="padding: 5px;">${r.agama}</td>
+              <td style="padding: 5px; text-align: center;">${r.L}</td>
+              <td style="padding: 5px; text-align: center;">${r.P}</td>
+              <td style="padding: 5px; text-align: center;">${r.total}</td>
+            </tr>
+          `).join('')}
+          <tr style="font-weight: bold; background-color: #f8fafc;">
+            <td style="padding: 5px;">Total</td>
+            <td style="padding: 5px; text-align: center;">${jmlL}</td>
+            <td style="padding: 5px; text-align: center;">${jmlP}</td>
+            <td style="padding: 5px; text-align: center;">${jmlL + jmlP}</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <p style="font-size: 12px; font-weight: bold; margin-bottom: 6px;">C. Rincian Murid Masuk dan Keluar Bulan ${bulanLabel}</p>
+      <table style="font-size: 11px;">
+        <thead>
+          <tr style="background-color: #f1f5f9;">
+            <th style="padding: 5px; width: 28px; text-align: center;">No</th>
+            <th style="padding: 5px; width: 75px;">Tanggal</th>
+            <th style="padding: 5px; width: 60px;">Mutasi</th>
+            <th style="padding: 5px;">Nama Murid (NISN)</th>
+            <th style="padding: 5px; width: 32px; text-align: center;">L/P</th>
+            <th style="padding: 5px; width: 65px;">Agama</th>
+            <th style="padding: 5px;">Asal / Tujuan Sekolah</th>
+            <th style="padding: 5px;">Keterangan</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${mutasiArr.length === 0
+            ? `<tr><td colspan="8" style="padding: 8px; text-align: center;">Nihil (Tidak ada mutasi murid pada bulan ${bulanLabel})</td></tr>`
+            : mutasiArr.map((m, idx) => `
+              <tr>
+                <td style="padding: 5px; text-align: center;">${idx + 1}</td>
+                <td style="padding: 5px;">${escapeHtml(m.tanggal)}</td>
+                <td style="padding: 5px;">${escapeHtml(m.jenis_mutasi)}</td>
+                <td style="padding: 5px;">${escapeHtml(m.nama_siswa)} (${escapeHtml(m.nisn || '-')})</td>
+                <td style="padding: 5px; text-align: center;">${escapeHtml(m.jenis_kelamin)}</td>
+                <td style="padding: 5px;">${escapeHtml(m.agama)}</td>
+                <td style="padding: 5px;">${escapeHtml(m.asal_atau_tujuan || '-')}</td>
+                <td style="padding: 5px;">${escapeHtml(m.keterangan || '-')}</td>
+              </tr>
+            `).join('')}
+        </tbody>
+      </table>
+
+      ${buildSignatureBlockHtml(sig.ks, sig.guru, tanggalAkhirLabel)}
+    </div>
+  `;
+
+  triggerPrintReport(html);
 }
 
 async function cetakRekapPresensiBulanan(kelas) {
@@ -2131,7 +2966,6 @@ async function cetakRekapPresensiBulanan(kelas) {
     return showToast(`Belum ada data siswa di Kelas ${kelas}`, true);
   }
 
-  // Petakan presensi: map[siswa_id][dayNumber] = 'H' | 'S' | 'I' | 'A'
   const presensiMap = {};
   (presensiBulan || []).forEach(rec => {
     const dayNum = parseInt(rec.tanggal.split('-')[2], 10);
@@ -2159,8 +2993,8 @@ async function cetakRekapPresensiBulanan(kelas) {
     return `
       <tr>
         <td style="padding: 4px; text-align: center;">${idx + 1}</td>
-        <td style="padding: 4px; white-space: nowrap;">${s.nama_lengkap}</td>
-        <td style="padding: 4px; text-align: center;">${s.jenis_kelamin}</td>
+        <td style="padding: 4px; white-space: nowrap;">${escapeHtml(s.nama_lengkap)}</td>
+        <td style="padding: 4px; text-align: center;">${escapeHtml(s.jenis_kelamin)}</td>
         ${cells}
         <td style="padding: 4px; text-align: center; font-weight: bold;">${countH}</td>
         <td style="padding: 4px; text-align: center; font-weight: bold;">${countS}</td>
@@ -2174,7 +3008,7 @@ async function cetakRekapPresensiBulanan(kelas) {
     <div style="padding: 10px 14px;">
       <div style="text-align: center; border-bottom: 3px double #000; padding-bottom: 8px; margin-bottom: 12px;">
         <h2 style="font-size: 15px; font-weight: bold; text-transform: uppercase; margin: 0;">REKAPITULASI KEHADIRAN (PRESENSI) SISWA BULANAN</h2>
-        <p style="font-size: 11px; margin: 4px 0 0 0;">Kelas: <b>Kelas ${kelas}</b> &nbsp;|&nbsp; Bulan: <b>${bulanLabel}</b> &nbsp;|&nbsp; Wali Kelas: <b>${sig.guru.nama_lengkap}</b></p>
+        <p style="font-size: 11px; margin: 4px 0 0 0;">Kelas: <b>Kelas ${kelas}</b> &nbsp;|&nbsp; Bulan: <b>${bulanLabel}</b> &nbsp;|&nbsp; Wali Kelas: <b>${escapeHtml(sig.guru.nama_lengkap)}</b></p>
       </div>
 
       <table style="font-size: 10px;">
@@ -2226,10 +3060,12 @@ async function simpanPresensi(e, kelas) {
   await navigate('presensi_kelas');
 }
 
-function editPresensiItem(p) {
+function editPresensiItem(id) {
+  const p = itemCache[`pres_${id}`];
+  if (!p) return;
   openEditModal('Edit Status Kehadiran Siswa', `
     <div>
-      <label class="text-xs font-semibold text-slate-600">Status Kehadiran (${p.tanggal})</label>
+      <label class="text-xs font-semibold text-slate-600">Status Kehadiran (${escapeHtml(p.tanggal)})</label>
       <select id="edit-pres-status" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs">
         <option value="H" ${p.status === 'H' ? 'selected' : ''}>Hadir (H)</option>
         <option value="S" ${p.status === 'S' ? 'selected' : ''}>Sakit (S)</option>
@@ -2247,6 +3083,491 @@ function editPresensiItem(p) {
   });
 }
 
+// =========================================================================
+// 11. DAFTAR NILAI PER SEMESTER & TP DINAMIS (WALI KELAS & GURU MAPEL)
+// =========================================================================
+async function renderDaftarNilaiSemester(el, isWaliKelas) {
+  const kelasAktif = isWaliKelas ? currentUser.kelas : nilaiState.kelas;
+  const mapelAktif = isWaliKelas ? nilaiState.mapel : currentUser.mapel;
+  const semesterAktif = nilaiState.semester;
+  const taAktif = nilaiState.tahunAjaran;
+
+  // Query siswa (untuk guru agama, filter otomatis sesuai agama)
+  let qSiswa = supabaseClient.from('siswa').select('*').eq('kelas', kelasAktif).order('nama_lengkap', { ascending: true });
+  if (!isWaliKelas && currentUser.jenis_guru === 'mapel_agama') {
+    qSiswa = qSiswa.eq('agama', currentUser.agama);
+  }
+
+  const [{ data: siswaList }, { data: tpList }, { data: nilaiList }] = await Promise.all([
+    qSiswa,
+    supabaseClient
+      .from('tp_mapel')
+      .select('*')
+      .eq('kelas', kelasAktif)
+      .eq('mata_pelajaran', mapelAktif)
+      .eq('semester', semesterAktif)
+      .eq('tahun_ajaran', taAktif)
+      .order('created_at', { ascending: true }),
+    supabaseClient
+      .from('nilai_semester')
+      .select('*')
+      .eq('kelas', kelasAktif)
+      .eq('mata_pelajaran', mapelAktif)
+      .eq('semester', semesterAktif)
+      .eq('tahun_ajaran', taAktif)
+  ]);
+
+  const siswaArr = siswaList || [];
+  const tpArr = tpList || [];
+  const nilaiArr = nilaiList || [];
+
+  tpArr.forEach(t => itemCache[`tp_${t.id}`] = t);
+
+  // Petakan nilai berdasarkan siswa_id
+  const nilaiBySiswa = {};
+  nilaiArr.forEach(n => {
+    nilaiBySiswa[n.siswa_id] = n;
+  });
+
+  // Simpan konteks aktif untuk fungsi simpan kolektif & cetak
+  window._activeNilaiContext = {
+    isWaliKelas,
+    kelasAktif,
+    mapelAktif,
+    semesterAktif,
+    taAktif,
+    siswaArr,
+    tpArr
+  };
+
+  el.innerHTML = `
+    <!-- BAR FILTER TAHUN AJARAN, SEMESTER, KELAS & MATA PELAJARAN -->
+    <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm grid grid-cols-1 md:grid-cols-4 gap-3">
+      <div>
+        <label class="text-[11px] font-bold text-slate-600 uppercase">Tahun Pembelajaran</label>
+        <select onchange="nilaiState.tahunAjaran = this.value; navigate('${currentTab}')" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs font-semibold bg-slate-50">
+          ${['2025/2026', '2026/2027', '2027/2028'].map(ta => `<option value="${ta}" ${taAktif === ta ? 'selected' : ''}>${ta}</option>`).join('')}
+        </select>
+      </div>
+      <div>
+        <label class="text-[11px] font-bold text-slate-600 uppercase">Semester</label>
+        <select onchange="nilaiState.semester = this.value; navigate('${currentTab}')" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs font-semibold bg-slate-50">
+          <option value="Semester 1 (Ganjil)" ${semesterAktif === 'Semester 1 (Ganjil)' ? 'selected' : ''}>Semester 1 (Ganjil)</option>
+          <option value="Semester 2 (Genap)" ${semesterAktif === 'Semester 2 (Genap)' ? 'selected' : ''}>Semester 2 (Genap)</option>
+        </select>
+      </div>
+      ${isWaliKelas ? `
+        <div>
+          <label class="text-[11px] font-bold text-slate-600 uppercase">Kelas</label>
+          <input value="Kelas ${kelasAktif}" disabled class="w-full mt-1 px-3 py-2 border rounded-lg text-xs font-bold bg-slate-200 text-slate-600" />
+        </div>
+        <div>
+          <label class="text-[11px] font-bold text-slate-600 uppercase">Mata Pelajaran</label>
+          <select onchange="nilaiState.mapel = this.value; navigate('${currentTab}')" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs font-bold text-emerald-800 bg-emerald-50 border-emerald-200">
+            ${DAFTAR_MAPEL_WALI.map(m => `<option value="${m}" ${mapelAktif === m ? 'selected' : ''}>${m}</option>`).join('')}
+          </select>
+        </div>
+      ` : `
+        <div>
+          <label class="text-[11px] font-bold text-slate-600 uppercase">Pilih Jenjang Kelas</label>
+          <select onchange="nilaiState.kelas = Number(this.value); navigate('${currentTab}')" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs font-bold text-emerald-800 bg-emerald-50 border-emerald-200">
+            ${[1,2,3,4,5,6].map(k => `<option value="${k}" ${kelasAktif === k ? 'selected' : ''}>Kelas ${k}</option>`).join('')}
+          </select>
+        </div>
+        <div>
+          <label class="text-[11px] font-bold text-slate-600 uppercase">Mata Pelajaran</label>
+          <input value="${escapeHtml(mapelAktif)}" disabled class="w-full mt-1 px-3 py-2 border rounded-lg text-xs font-bold bg-slate-200 text-slate-600" />
+        </div>
+      `}
+    </div>
+
+    <!-- LANGKAH 1: DAFTAR TUJUAN PEMBELAJARAN (TP) PER MAPEL & SEMESTER -->
+    <div class="bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+        <div>
+          <h3 class="text-sm font-bold text-slate-800">Langkah 1: Atur Tujuan Pembelajaran (TP) — ${escapeHtml(mapelAktif)} (${escapeHtml(semesterAktif)})</h3>
+          <p class="text-[11px] text-slate-500">Jumlah kolom nilai TP pada tabel di bawah akan otomatis menyesuaikan daftar TP yang Anda masukkan di sini.</p>
+        </div>
+        <span class="px-2.5 py-1 bg-blue-50 text-blue-700 rounded-lg text-xs font-bold">Total: ${tpArr.length} TP</span>
+      </div>
+
+      <form onsubmit="addTpMapel(event)" class="grid grid-cols-1 md:grid-cols-6 gap-2.5 bg-slate-50 p-3.5 rounded-xl mb-4">
+        <div>
+          <input id="tp-kode" value="TP ${tpArr.length + 1}" placeholder="Kode (mis: TP 1)" class="w-full px-3 py-2 border rounded-lg text-xs font-bold" required />
+        </div>
+        <div class="md:col-span-4">
+          <input id="tp-deskripsi" placeholder="Tuliskan deskripsi Tujuan Pembelajaran (TP) yang dinilai..." class="w-full px-3 py-2 border rounded-lg text-xs" required />
+        </div>
+        <div>
+          <button type="submit" class="w-full bg-slate-900 hover:bg-slate-800 text-white py-2 rounded-lg text-xs font-semibold">
+            + Tambah TP
+          </button>
+        </div>
+      </form>
+
+      ${tpArr.length === 0 ? `<p class="text-xs text-amber-700 bg-amber-50 border border-amber-200 p-3 rounded-lg">Belum ada TP yang dimasukkan untuk <b>${escapeHtml(mapelAktif)}</b> pada <b>${escapeHtml(semesterAktif)}</b>. Tambahkan minimal 1 TP agar kolom nilai TP muncul.</p>` : `
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr class="bg-slate-100 text-slate-600 border-b">
+                <th class="p-2.5 w-24">Kode TP</th>
+                <th class="p-2.5">Deskripsi Tujuan Pembelajaran</th>
+                <th class="p-2.5 w-28 text-right">Aksi</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${tpArr.map(t => `
+                <tr class="border-b hover:bg-slate-50">
+                  <td class="p-2.5 font-bold text-blue-700">${escapeHtml(t.kode_tp)}</td>
+                  <td class="p-2.5">${escapeHtml(t.deskripsi_tp)}</td>
+                  <td class="p-2.5 text-right space-x-2">
+                    <button onclick="editTpMapel('${t.id}')" class="text-blue-600 hover:underline font-semibold">Edit</button>
+                    <button onclick="deleteRecord('tp_mapel', '${t.id}')" class="text-rose-600 hover:underline font-semibold">Hapus</button>
+                  </td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      `}
+    </div>
+
+    <!-- LANGKAH 2: INPUT & REKAP NILAI KOLEKTIF SISWA PER MAPEL -->
+    <div class="bg-white p-6 rounded-xl border border-slate-200 shadow-sm overflow-x-auto">
+      <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+        <div>
+          <h3 class="text-sm font-bold text-slate-800">Langkah 2: Daftar Nilai Kolektif Siswa — ${escapeHtml(mapelAktif)} (Kelas ${kelasAktif})</h3>
+          <p class="text-[11px] text-slate-500">Isi nilai tiap TP, ASTS, dan ASAS. Nilai Rata-rata dihitung otomatis dari seluruh komponen yang terisi.</p>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <button type="button" onclick="cetakDaftarNilaiKolektif()" class="inline-flex items-center gap-1.5 bg-slate-900 hover:bg-slate-800 text-white px-3.5 py-2 rounded-lg text-xs font-semibold">
+            <i data-lucide="printer" class="w-3.5 h-3.5"></i> Cetak Daftar Nilai Kolektif
+          </button>
+          <button type="button" onclick="exportNilaiSemesterExcel()" class="inline-flex items-center gap-1.5 bg-blue-600 hover:bg-blue-700 text-white px-3.5 py-2 rounded-lg text-xs font-semibold">
+            <i data-lucide="download" class="w-3.5 h-3.5"></i> Unduh Excel (.xlsx)
+          </button>
+        </div>
+      </div>
+
+      ${siswaArr.length === 0 ? `<p class="text-xs text-slate-400 p-4 text-center">Belum ada peserta didik pada Kelas ${kelasAktif} yang sesuai kriteria.</p>` : `
+        <form onsubmit="simpanSemuaNilaiSemester(event)">
+          <table id="tabel-nilai-semester" class="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr class="bg-slate-100 text-slate-700 border-b">
+                <th class="p-2.5 w-10 text-center">No</th>
+                <th class="p-2.5 min-w-[170px]">Nama Siswa</th>
+                <th class="p-2.5 w-20">Agama</th>
+                ${tpArr.map(t => `<th class="p-2.5 text-center w-20" title="${escapeHtml(t.deskripsi_tp)}">${escapeHtml(t.kode_tp)}</th>`).join('')}
+                <th class="p-2.5 text-center w-20 bg-amber-50/70">ASTS</th>
+                <th class="p-2.5 text-center w-20 bg-blue-50/70">ASAS</th>
+                <th class="p-2.5 text-center w-24 bg-emerald-50 text-emerald-900">Rata-rata</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${siswaArr.map((s, idx) => {
+                const existing = nilaiBySiswa[s.id] || { nilai_tp: {}, asts: '', asas: '', nilai_akhir: '' };
+                const tpScores = existing.nilai_tp || {};
+                const initialAvg = hitungRataRataSiswa(tpArr, tpScores, existing.asts, existing.asas);
+
+                return `
+                  <tr class="border-b hover:bg-slate-50" id="row-nilai-${s.id}">
+                    <td class="p-2 text-center">${idx + 1}</td>
+                    <td class="p-2 font-semibold">${escapeHtml(s.nama_lengkap)}</td>
+                    <td class="p-2 text-[11px] text-slate-500">${escapeHtml(s.agama)}</td>
+                    ${tpArr.map(t => {
+                      const val = tpScores[t.id] !== undefined && tpScores[t.id] !== null ? tpScores[t.id] : '';
+                      return `
+                        <td class="p-1.5 text-center">
+                          <input type="number" step="0.01" min="0" max="100"
+                            data-siswa="${s.id}" data-tp="${t.id}"
+                            value="${val}"
+                            oninput="recalcRowRataRata('${s.id}')"
+                            class="nilai-tp-input w-16 px-2 py-1.5 border rounded text-center text-xs focus:ring-1 focus:ring-emerald-500 outline-none" />
+                        </td>
+                      `;
+                    }).join('')}
+                    <td class="p-1.5 text-center bg-amber-50/40">
+                      <input type="number" step="0.01" min="0" max="100"
+                        id="asts-${s.id}" value="${existing.asts !== '' && existing.asts !== null ? existing.asts : ''}"
+                        oninput="recalcRowRataRata('${s.id}')"
+                        class="w-16 px-2 py-1.5 border rounded text-center text-xs focus:ring-1 focus:ring-amber-500 outline-none" />
+                    </td>
+                    <td class="p-1.5 text-center bg-blue-50/40">
+                      <input type="number" step="0.01" min="0" max="100"
+                        id="asas-${s.id}" value="${existing.asas !== '' && existing.asas !== null ? existing.asas : ''}"
+                        oninput="recalcRowRataRata('${s.id}')"
+                        class="w-16 px-2 py-1.5 border rounded text-center text-xs focus:ring-1 focus:ring-blue-500 outline-none" />
+                    </td>
+                    <td class="p-2 text-center font-bold text-emerald-700 bg-emerald-50/50" id="avg-${s.id}">
+                      ${initialAvg !== null ? initialAvg : '-'}
+                    </td>
+                  </tr>
+                `;
+              }).join('')}
+            </tbody>
+          </table>
+
+          <div class="mt-4 flex items-center justify-between">
+            <span class="text-[11px] text-slate-500">* Rata-rata = Jumlah seluruh nilai TP + ASTS + ASAS yang diisi dibagi banyaknya komponen penilaian.</span>
+            <button type="submit" id="btn-simpan-nilai-kolektif" class="bg-emerald-600 hover:bg-emerald-700 text-white px-6 py-2.5 rounded-lg text-xs font-bold shadow">
+              Simpan Semua Nilai ${escapeHtml(mapelAktif)}
+            </button>
+          </div>
+        </form>
+      `}
+    </div>
+  `;
+}
+
+function hitungRataRataSiswa(tpArr, tpScoresObj, astsVal, asasVal) {
+  const nums = [];
+  tpArr.forEach(t => {
+    const v = tpScoresObj[t.id];
+    if (v !== '' && v !== undefined && v !== null && !isNaN(Number(v))) {
+      nums.push(Number(v));
+    }
+  });
+  if (astsVal !== '' && astsVal !== undefined && astsVal !== null && !isNaN(Number(astsVal))) {
+    nums.push(Number(astsVal));
+  }
+  if (asasVal !== '' && asasVal !== undefined && asasVal !== null && !isNaN(Number(asasVal))) {
+    nums.push(Number(asasVal));
+  }
+  if (nums.length === 0) return null;
+  const sum = nums.reduce((a, b) => a + b, 0);
+  return (sum / nums.length).toFixed(1);
+}
+
+function recalcRowRataRata(siswaId) {
+  const ctx = window._activeNilaiContext;
+  if (!ctx) return;
+  const tpScores = {};
+  ctx.tpArr.forEach(t => {
+    const inp = document.querySelector(`input.nilai-tp-input[data-siswa="${siswaId}"][data-tp="${t.id}"]`);
+    if (inp && inp.value !== '') tpScores[t.id] = Number(inp.value);
+  });
+  const astsInp = document.getElementById(`asts-${siswaId}`);
+  const asasInp = document.getElementById(`asas-${siswaId}`);
+  const avg = hitungRataRataSiswa(
+    ctx.tpArr,
+    tpScores,
+    astsInp ? astsInp.value : '',
+    asasInp ? asasInp.value : ''
+  );
+  const avgEl = document.getElementById(`avg-${siswaId}`);
+  if (avgEl) avgEl.textContent = avg !== null ? avg : '-';
+}
+
+async function addTpMapel(e) {
+  e.preventDefault();
+  const ctx = window._activeNilaiContext;
+  if (!ctx) return;
+
+  const { error } = await supabaseClient.from('tp_mapel').insert({
+    kelas: ctx.kelasAktif,
+    mata_pelajaran: ctx.mapelAktif,
+    semester: ctx.semesterAktif,
+    tahun_ajaran: ctx.taAktif,
+    kode_tp: document.getElementById('tp-kode').value.trim(),
+    deskripsi_tp: document.getElementById('tp-deskripsi').value.trim(),
+    created_by: currentUser.id
+  });
+
+  if (error) return showToast('Gagal menambah TP: ' + error.message, true);
+  showToast('Tujuan Pembelajaran (TP) ditambahkan');
+  await navigate(currentTab);
+}
+
+function editTpMapel(id) {
+  const t = itemCache[`tp_${id}`];
+  if (!t) return;
+  openEditModal('Edit Tujuan Pembelajaran (TP)', `
+    <div>
+      <label class="text-xs font-semibold text-slate-600">Kode TP</label>
+      <input id="edit-tp-kode" value="${escapeHtml(t.kode_tp)}" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs font-bold" required />
+    </div>
+    <div>
+      <label class="text-xs font-semibold text-slate-600">Deskripsi Tujuan Pembelajaran</label>
+      <textarea id="edit-tp-desc" rows="3" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs" required>${escapeHtml(t.deskripsi_tp)}</textarea>
+    </div>
+  `, async () => {
+    await supabaseClient.from('tp_mapel').update({
+      kode_tp: document.getElementById('edit-tp-kode').value.trim(),
+      deskripsi_tp: document.getElementById('edit-tp-desc').value.trim()
+    }).eq('id', t.id);
+    closeEditModal();
+    showToast('TP berhasil diperbarui');
+    await navigate(currentTab);
+  });
+}
+
+async function simpanSemuaNilaiSemester(e) {
+  e.preventDefault();
+  const ctx = window._activeNilaiContext;
+  if (!ctx || ctx.siswaArr.length === 0) return;
+
+  const btn = document.getElementById('btn-simpan-nilai-kolektif');
+  btn.disabled = true;
+  btn.textContent = 'Menyimpan Nilai...';
+
+  const payloadRows = ctx.siswaArr.map(s => {
+    const tpScores = {};
+    ctx.tpArr.forEach(t => {
+      const inp = document.querySelector(`input.nilai-tp-input[data-siswa="${s.id}"][data-tp="${t.id}"]`);
+      if (inp && inp.value !== '') {
+        tpScores[t.id] = Number(inp.value);
+      }
+    });
+
+    const astsRaw = document.getElementById(`asts-${s.id}`).value;
+    const asasRaw = document.getElementById(`asas-${s.id}`).value;
+    const astsNum = astsRaw !== '' ? Number(astsRaw) : 0;
+    const asasNum = asasRaw !== '' ? Number(asasRaw) : 0;
+    const avgStr = hitungRataRataSiswa(ctx.tpArr, tpScores, astsRaw, asasRaw);
+
+    return {
+      siswa_id: s.id,
+      kelas: ctx.kelasAktif,
+      mata_pelajaran: ctx.mapelAktif,
+      semester: ctx.semesterAktif,
+      tahun_ajaran: ctx.taAktif,
+      nilai_tp: tpScores,
+      asts: astsNum,
+      asas: asasNum,
+      nilai_akhir: avgStr !== null ? Number(avgStr) : 0
+    };
+  });
+
+  const { error } = await supabaseClient
+    .from('nilai_semester')
+    .upsert(payloadRows, { onConflict: 'siswa_id,mata_pelajaran,semester,tahun_ajaran' });
+
+  btn.disabled = false;
+  btn.textContent = `Simpan Semua Nilai ${ctx.mapelAktif}`;
+
+  if (error) return showToast('Gagal menyimpan nilai: ' + error.message, true);
+  showToast(`Daftar nilai ${ctx.mapelAktif} (${ctx.semesterAktif}) berhasil disimpan!`);
+  await navigate(currentTab);
+}
+
+async function cetakDaftarNilaiKolektif() {
+  const ctx = window._activeNilaiContext;
+  if (!ctx || ctx.siswaArr.length === 0) return showToast('Belum ada data siswa untuk dicetak', true);
+
+  const sig = await fetchSignatureInfo(ctx.kelasAktif);
+  const todayStr = new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
+
+  const tpHeaders = ctx.tpArr.map(t => `<th style="padding: 5px; text-align: center; width: 42px;">${escapeHtml(t.kode_tp)}</th>`).join('');
+
+  const rowsHtml = ctx.siswaArr.map((s, idx) => {
+    const tpScores = {};
+    const tpCells = ctx.tpArr.map(t => {
+      const inp = document.querySelector(`input.nilai-tp-input[data-siswa="${s.id}"][data-tp="${t.id}"]`);
+      const v = inp && inp.value !== '' ? inp.value : '-';
+      if (v !== '-') tpScores[t.id] = Number(v);
+      return `<td style="padding: 5px; text-align: center;">${v}</td>`;
+    }).join('');
+
+    const astsVal = document.getElementById(`asts-${s.id}`).value || '-';
+    const asasVal = document.getElementById(`asas-${s.id}`).value || '-';
+    const avgVal = document.getElementById(`avg-${s.id}`).textContent || '-';
+
+    return `
+      <tr>
+        <td style="padding: 5px; text-align: center;">${idx + 1}</td>
+        <td style="padding: 5px;">${escapeHtml(s.nisn)}</td>
+        <td style="padding: 5px;">${escapeHtml(s.nama_lengkap)}</td>
+        ${tpCells}
+        <td style="padding: 5px; text-align: center;">${astsVal}</td>
+        <td style="padding: 5px; text-align: center;">${asasVal}</td>
+        <td style="padding: 5px; text-align: center; font-weight: bold;">${avgVal}</td>
+      </tr>
+    `;
+  }).join('');
+
+  const tpLegendHtml = ctx.tpArr.length > 0 ? `
+    <div style="margin-top: 10px; font-size: 10px;">
+      <b>Keterangan Tujuan Pembelajaran (TP):</b>
+      <ul style="margin: 3px 0 0 16px; padding: 0;">
+        ${ctx.tpArr.map(t => `<li><b>${escapeHtml(t.kode_tp)}:</b> ${escapeHtml(t.deskripsi_tp)}</li>`).join('')}
+      </ul>
+    </div>
+  ` : '';
+
+  const html = `
+    <div style="padding: 12px 18px;">
+      <div style="text-align: center; border-bottom: 3px double #000; padding-bottom: 10px; margin-bottom: 14px;">
+        <h2 style="font-size: 15px; font-weight: bold; text-transform: uppercase; margin: 0;">DAFTAR NILAI HASIL BELAJAR SISWA</h2>
+        <p style="font-size: 11px; margin: 4px 0 0 0;">
+          Mata Pelajaran: <b>${escapeHtml(ctx.mapelAktif)}</b> &nbsp;|&nbsp;
+          Kelas: <b>Kelas ${ctx.kelasAktif}</b> &nbsp;|&nbsp;
+          <b>${escapeHtml(ctx.semesterAktif)}</b> &nbsp;|&nbsp;
+          TA: <b>${escapeHtml(ctx.taAktif)}</b>
+        </p>
+      </div>
+
+      <table style="font-size: 11px;">
+        <thead>
+          <tr style="background-color: #f1f5f9;">
+            <th style="padding: 5px; width: 28px; text-align: center;">No</th>
+            <th style="padding: 5px; width: 85px;">NISN</th>
+            <th style="padding: 5px; text-align: left;">Nama Siswa</th>
+            ${tpHeaders}
+            <th style="padding: 5px; width: 45px; text-align: center;">ASTS</th>
+            <th style="padding: 5px; width: 45px; text-align: center;">ASAS</th>
+            <th style="padding: 5px; width: 55px; text-align: center;">Rata-rata</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${rowsHtml}
+        </tbody>
+      </table>
+
+      ${tpLegendHtml}
+      ${buildSignatureBlockHtml(sig.ks, sig.guru, todayStr)}
+    </div>
+  `;
+
+  triggerPrintReport(html);
+}
+
+function exportNilaiSemesterExcel() {
+  const ctx = window._activeNilaiContext;
+  if (!ctx || ctx.siswaArr.length === 0) return showToast('Belum ada data nilai untuk diunduh', true);
+
+  const header = ['No', 'NISN', 'Nama Siswa', 'Agama', ...ctx.tpArr.map(t => t.kode_tp), 'ASTS', 'ASAS', 'Rata-rata'];
+  const rows = ctx.siswaArr.map((s, idx) => {
+    const tpVals = ctx.tpArr.map(t => {
+      const inp = document.querySelector(`input.nilai-tp-input[data-siswa="${s.id}"][data-tp="${t.id}"]`);
+      return inp && inp.value !== '' ? Number(inp.value) : '';
+    });
+    const astsVal = document.getElementById(`asts-${s.id}`).value;
+    const asasVal = document.getElementById(`asas-${s.id}`).value;
+    const avgVal = document.getElementById(`avg-${s.id}`).textContent;
+
+    return [
+      idx + 1,
+      s.nisn,
+      s.nama_lengkap,
+      s.agama,
+      ...tpVals,
+      astsVal !== '' ? Number(astsVal) : '',
+      asasVal !== '' ? Number(asasVal) : '',
+      avgVal !== '-' ? Number(avgVal) : ''
+    ];
+  });
+
+  const ws = XLSX.utils.aoa_to_sheet([header, ...rows]);
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Daftar Nilai');
+  const safeMapel = ctx.mapelAktif.replace(/\s+/g, '_');
+  const safeSem = ctx.semesterAktif.includes('1') ? 'Smt1' : 'Smt2';
+  XLSX.writeFile(wb, `Nilai_${safeMapel}_Kelas_${ctx.kelasAktif}_${safeSem}.xlsx`);
+}
+
+// =========================================================================
+// 12. PERANGKAT PEMBELAJARAN (WALI KELAS & GURU MAPEL) & SISWA MAPEL
+// =========================================================================
 async function renderPerangkatKelas(el, kelas) {
   const { data: list } = await supabaseClient.from('perangkat_pembelajaran').select('*').eq('kelas', kelas).order('created_at', { ascending: false });
 
@@ -2261,7 +3582,7 @@ async function renderPerangkatKelas(el, kelas) {
           <option value="KKTP">KKTP (Kriteria Ketercapaian TP)</option>
         </select>
         <input id="pp-mapel" placeholder="Mata Pelajaran" class="px-3 py-2 border rounded-lg text-xs" required />
-        <input id="pp-sem" value="Genap 2026/2027" class="px-3 py-2 border rounded-lg text-xs" required />
+        <input id="pp-sem" value="2026/2027" class="px-3 py-2 border rounded-lg text-xs" required />
         <input type="url" id="pp-link" placeholder="https://drive.google.com/..." class="px-3 py-2 border rounded-lg text-xs" required />
         <button type="submit" class="bg-emerald-600 text-white rounded-lg text-xs font-semibold py-2">+ Kirim ke KS</button>
       </form>
@@ -2270,42 +3591,6 @@ async function renderPerangkatKelas(el, kelas) {
   `;
 }
 
-async function renderNilaiKelas(el, kelas) {
-  const [{ data: siswaKelas }, { data: nilaiKelas }] = await Promise.all([
-    supabaseClient.from('siswa').select('*').eq('kelas', kelas).order('nama_lengkap', { ascending: true }),
-    supabaseClient.from('nilai_siswa').select('*, siswa(nama_lengkap, agama)').eq('kelas', kelas)
-  ]);
-
-  el.innerHTML = `
-    <div class="bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
-      <h3 class="text-sm font-bold text-slate-800 mb-3">Input Nilai Siswa — Kelas ${kelas}</h3>
-      <form onsubmit="addNilai(event, ${kelas}, null)" class="grid grid-cols-1 md:grid-cols-8 gap-2 bg-slate-50 p-3 rounded-xl">
-        <select id="n-siswa" class="md:col-span-2 px-3 py-2 border rounded-lg text-xs" required>
-          <option value="">-- Pilih Siswa Kelas ${kelas} --</option>
-          ${(siswaKelas || []).map(s => `<option value="${s.id}">${s.nama_lengkap}</option>`).join('')}
-        </select>
-        <select id="n-mapel" class="px-3 py-2 border rounded-lg text-xs">
-          <option value="Pendidikan Pancasila">Pend. Pancasila</option>
-          <option value="Bahasa Indonesia">Bahasa Indonesia</option>
-          <option value="Matematika">Matematika</option>
-          <option value="IPAS">IPAS</option>
-          <option value="Seni Budaya">Seni Budaya</option>
-        </select>
-        <input type="number" id="n-tp1" min="0" max="100" placeholder="TP 1" class="px-2 py-2 border rounded-lg text-xs" required />
-        <input type="number" id="n-tp2" min="0" max="100" placeholder="TP 2" class="px-2 py-2 border rounded-lg text-xs" required />
-        <input type="number" id="n-tp3" min="0" max="100" placeholder="TP 3" class="px-2 py-2 border rounded-lg text-xs" required />
-        <input type="number" id="n-slm" min="0" max="100" placeholder="Sumatif LM" class="px-2 py-2 border rounded-lg text-xs" required />
-        <input type="number" id="n-sas" min="0" max="100" placeholder="SAS" class="px-2 py-2 border rounded-lg text-xs" required />
-        <button type="submit" class="md:col-span-8 bg-emerald-600 text-white rounded-lg text-xs font-semibold py-2 mt-1">Simpan Nilai</button>
-      </form>
-    </div>
-    ${renderTableNilai(nilaiKelas || [], `Kelas_${kelas}`)}
-  `;
-}
-
-// =========================================================================
-// 11. MODUL GURU MAPEL PJOK & GURU AGAMA
-// =========================================================================
 function renderSelectorKelasMapel() {
   return `
     <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-wrap items-center justify-between gap-3">
@@ -2321,7 +3606,7 @@ function renderSelectorKelasMapel() {
         </div>
       </div>
       <span class="text-xs font-semibold px-3 py-1 rounded-full ${currentUser.jenis_guru === 'mapel_agama' ? 'bg-amber-100 text-amber-800' : 'bg-blue-100 text-blue-800'}">
-        ${currentUser.jenis_guru === 'mapel_agama' ? `Filter Otomatis: Khusus Siswa Beragama ${currentUser.agama}` : 'Mata Pelajaran: PJOK (Semua Siswa)'}
+        ${currentUser.jenis_guru === 'mapel_agama' ? `Filter Otomatis: Khusus Siswa Beragama ${escapeHtml(currentUser.agama)}` : 'Mata Pelajaran: PJOK (Semua Siswa)'}
       </span>
     </div>
   `;
@@ -2338,7 +3623,7 @@ async function renderSiswaMapel(el) {
     ${renderSelectorKelasMapel()}
     <div class="bg-white p-6 rounded-xl border border-slate-200 shadow-sm overflow-x-auto">
       <h3 class="text-sm font-bold text-slate-800 mb-3">
-        Daftar Peserta Didik Kelas ${selectedMapelKelas} — ${currentUser.mapel} (${(siswaFiltered || []).length} Siswa)
+        Daftar Peserta Didik Kelas ${selectedMapelKelas} — ${escapeHtml(currentUser.mapel)} (${(siswaFiltered || []).length} Siswa)
       </h3>
       <table class="w-full text-left border-collapse text-xs">
         <thead>
@@ -2357,10 +3642,10 @@ async function renderSiswaMapel(el) {
             : siswaFiltered.map((s, i) => `
               <tr class="border-b hover:bg-slate-50">
                 <td class="p-3">${i + 1}</td>
-                <td class="p-3">${s.nisn}</td>
-                <td class="p-3 font-semibold">${s.nama_lengkap}</td>
-                <td class="p-3">${s.jenis_kelamin}</td>
-                <td class="p-3"><span class="px-2 py-0.5 bg-amber-100 text-amber-800 rounded font-medium">${s.agama}</span></td>
+                <td class="p-3">${escapeHtml(s.nisn)}</td>
+                <td class="p-3 font-semibold">${escapeHtml(s.nama_lengkap)}</td>
+                <td class="p-3">${escapeHtml(s.jenis_kelamin)}</td>
+                <td class="p-3"><span class="px-2 py-0.5 bg-amber-100 text-amber-800 rounded font-medium">${escapeHtml(s.agama)}</span></td>
                 <td class="p-3">Kelas ${s.kelas}</td>
               </tr>
             `).join('')}
@@ -2379,8 +3664,8 @@ async function renderPerangkatMapel(el) {
 
   el.innerHTML = `
     <div class="bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
-      <h3 class="text-sm font-bold text-slate-800 mb-3">Unggah Link Google Drive Perangkat Ajar — ${currentUser.mapel}</h3>
-      <form onsubmit="addPerangkat(event, null, '${currentUser.mapel}')" class="grid grid-cols-1 md:grid-cols-5 gap-3 bg-slate-50 p-4 rounded-xl">
+      <h3 class="text-sm font-bold text-slate-800 mb-3">Unggah Link Google Drive Perangkat Ajar — ${escapeHtml(currentUser.mapel)}</h3>
+      <form onsubmit="addPerangkat(event, null, '${escapeHtml(currentUser.mapel)}')" class="grid grid-cols-1 md:grid-cols-5 gap-3 bg-slate-50 p-4 rounded-xl">
         <select id="pp-kelas-mapel" class="px-3 py-2 border rounded-lg text-xs font-semibold" required>
           ${[1,2,3,4,5,6].map(k => `<option value="${k}">Untuk Kelas ${k}</option>`).join('')}
         </select>
@@ -2390,7 +3675,7 @@ async function renderPerangkatMapel(el) {
           <option value="Prota & Promes">Prota & Promes</option>
           <option value="KKTP">KKTP (Kriteria Ketercapaian TP)</option>
         </select>
-        <input id="pp-sem" value="Genap 2026/2027" class="px-3 py-2 border rounded-lg text-xs" required />
+        <input id="pp-sem" value="2026/2027" class="px-3 py-2 border rounded-lg text-xs" required />
         <input type="url" id="pp-link" placeholder="https://drive.google.com/..." class="px-3 py-2 border rounded-lg text-xs" required />
         <button type="submit" class="bg-emerald-600 text-white rounded-lg text-xs font-semibold py-2">+ Kirim ke KS</button>
       </form>
@@ -2399,46 +3684,8 @@ async function renderPerangkatMapel(el) {
   `;
 }
 
-async function renderNilaiMapel(el) {
-  let qSiswa = supabaseClient.from('siswa').select('*').eq('kelas', selectedMapelKelas).order('nama_lengkap', { ascending: true });
-  if (currentUser.jenis_guru === 'mapel_agama') qSiswa = qSiswa.eq('agama', currentUser.agama);
-
-  const [{ data: siswaFiltered }, { data: nilaiFiltered }] = await Promise.all([
-    qSiswa,
-    supabaseClient.from('nilai_siswa').select('*, siswa(nama_lengkap, agama)').eq('kelas', selectedMapelKelas).eq('mata_pelajaran', currentUser.mapel)
-  ]);
-
-  el.innerHTML = `
-    ${renderSelectorKelasMapel()}
-
-    <div class="bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
-      <h3 class="text-sm font-bold text-slate-800 mb-3">
-        Input Nilai ${currentUser.mapel} — Kelas ${selectedMapelKelas}
-      </h3>
-      <form onsubmit="addNilai(event, ${selectedMapelKelas}, '${currentUser.mapel}')" class="grid grid-cols-1 md:grid-cols-8 gap-2 bg-slate-50 p-3 rounded-xl">
-        <select id="n-siswa" class="md:col-span-3 px-3 py-2 border rounded-lg text-xs" required>
-          <option value="">-- Pilih Siswa Kelas ${selectedMapelKelas} (${(siswaFiltered || []).length} siswa) --</option>
-          ${(siswaFiltered || []).map(s => `<option value="${s.id}">${s.nama_lengkap} (${s.agama})</option>`).join('')}
-        </select>
-        <input type="number" id="n-tp1" min="0" max="100" placeholder="TP 1" class="px-2 py-2 border rounded-lg text-xs" required />
-        <input type="number" id="n-tp2" min="0" max="100" placeholder="TP 2" class="px-2 py-2 border rounded-lg text-xs" required />
-        <input type="number" id="n-tp3" min="0" max="100" placeholder="TP 3" class="px-2 py-2 border rounded-lg text-xs" required />
-        <input type="number" id="n-slm" min="0" max="100" placeholder="Sumatif LM" class="px-2 py-2 border rounded-lg text-xs" required />
-        <input type="number" id="n-sas" min="0" max="100" placeholder="SAS" class="px-2 py-2 border rounded-lg text-xs" required />
-        <button type="submit" class="md:col-span-8 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold py-2 mt-1">
-          Simpan Nilai ${currentUser.mapel}
-        </button>
-      </form>
-    </div>
-
-    ${renderTableNilai(nilaiFiltered || [], `${currentUser.mapel.replace(/\s+/g, '_')}_Kelas_${selectedMapelKelas}`)}
-  `;
-}
-
-// =========================================================================
-// 12. TABEL & HANDLER EDIT/HAPUS PERANGKAT & NILAI
-// =========================================================================
 function renderTablePerangkat(list, showKelasCol = false) {
+  (list || []).forEach(p => itemCache[`pp_${p.id}`] = p);
   return `
     <div class="bg-white p-6 rounded-xl border border-slate-200 shadow-sm overflow-x-auto">
       <table class="w-full text-left border-collapse text-xs">
@@ -2447,7 +3694,7 @@ function renderTablePerangkat(list, showKelasCol = false) {
             ${showKelasCol ? '<th class="p-3">Kelas</th>' : ''}
             <th class="p-3">Jenis Dokumen</th>
             <th class="p-3">Mata Pelajaran</th>
-            <th class="p-3">Semester / TA</th>
+            <th class="p-3">Tahun Ajaran</th>
             <th class="p-3">Link Google Drive</th>
             <th class="p-3">Status KS</th>
             <th class="p-3 text-right">Aksi</th>
@@ -2458,13 +3705,13 @@ function renderTablePerangkat(list, showKelasCol = false) {
             list.map(p => `
               <tr class="border-b hover:bg-slate-50">
                 ${showKelasCol ? `<td class="p-3 font-bold">Kelas ${p.kelas}</td>` : ''}
-                <td class="p-3 font-semibold">${p.jenis_dokumen}</td>
-                <td class="p-3">${p.mata_pelajaran}</td>
-                <td class="p-3">${p.semester_ta}</td>
-                <td class="p-3"><a href="${p.link_drive}" target="_blank" class="text-blue-600 underline font-semibold">Lihat Tautan Drive</a></td>
-                <td class="p-3"><span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-semibold">${p.status_verifikasi}</span></td>
+                <td class="p-3 font-semibold">${escapeHtml(p.jenis_dokumen)}</td>
+                <td class="p-3">${escapeHtml(p.mata_pelajaran)}</td>
+                <td class="p-3">${escapeHtml(p.semester_ta)}</td>
+                <td class="p-3"><a href="${escapeHtml(p.link_drive)}" target="_blank" class="text-blue-600 underline font-semibold">Lihat Tautan Drive</a></td>
+                <td class="p-3"><span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-semibold">${escapeHtml(p.status_verifikasi)}</span></td>
                 <td class="p-3 text-right space-x-2">
-                  <button onclick='editPerangkat(${JSON.stringify(p)})' class="text-blue-600 hover:underline font-semibold">Edit</button>
+                  <button onclick="editPerangkat('${p.id}')" class="text-blue-600 hover:underline font-semibold">Edit</button>
                   <button onclick="deleteRecord('perangkat_pembelajaran', '${p.id}')" class="text-rose-600 hover:underline font-semibold">Hapus</button>
                 </td>
               </tr>
@@ -2493,7 +3740,9 @@ async function addPerangkat(e, lockedKelas, lockedMapel) {
   await navigate(currentTab);
 }
 
-function editPerangkat(p) {
+function editPerangkat(id) {
+  const p = itemCache[`pp_${id}`];
+  if (!p) return;
   openEditModal('Edit Perangkat Pembelajaran', `
     <div>
       <label class="text-xs font-semibold text-slate-600">Jenis Dokumen</label>
@@ -2505,12 +3754,12 @@ function editPerangkat(p) {
       </select>
     </div>
     <div>
-      <label class="text-xs font-semibold text-slate-600">Semester / Tahun Ajaran</label>
-      <input id="edit-pp-sem" value="${p.semester_ta}" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs" required />
+      <label class="text-xs font-semibold text-slate-600">Tahun Ajaran</label>
+      <input id="edit-pp-sem" value="${escapeHtml(p.semester_ta)}" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs" required />
     </div>
     <div>
       <label class="text-xs font-semibold text-slate-600">URL Link Google Drive</label>
-      <input type="url" id="edit-pp-link" value="${p.link_drive}" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs" required />
+      <input type="url" id="edit-pp-link" value="${escapeHtml(p.link_drive)}" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs" required />
     </div>
   `, async () => {
     await supabaseClient.from('perangkat_pembelajaran').update({
@@ -2522,120 +3771,6 @@ function editPerangkat(p) {
     showToast('Perangkat pembelajaran diperbarui');
     await navigate(currentTab);
   });
-}
-
-function renderTableNilai(nilaiList, exportPrefix) {
-  return `
-    <div class="bg-white p-6 rounded-xl border border-slate-200 shadow-sm overflow-x-auto">
-      <div class="flex justify-between items-center mb-3">
-        <h3 class="text-sm font-bold text-slate-800">Rekapitulasi Nilai</h3>
-        <button onclick="exportNilaiExcel('${exportPrefix}')" class="bg-slate-900 hover:bg-slate-800 text-white px-3 py-1.5 rounded-lg text-xs font-semibold">
-          Unduh Excel (.xlsx)
-        </button>
-      </div>
-      <table id="tabel-nilai-export" class="w-full text-left border-collapse text-xs">
-        <thead>
-          <tr class="bg-slate-100 text-slate-600 border-b">
-            <th class="p-3">Nama Siswa</th>
-            <th class="p-3">Agama</th>
-            <th class="p-3">Mata Pelajaran</th>
-            <th class="p-3 text-center">TP 1</th>
-            <th class="p-3 text-center">TP 2</th>
-            <th class="p-3 text-center">TP 3</th>
-            <th class="p-3 text-center">Sumatif LM</th>
-            <th class="p-3 text-center">SAS</th>
-            <th class="p-3 text-center">Nilai Akhir</th>
-            <th class="p-3 text-right no-print">Aksi</th>
-          </tr>
-        </thead>
-        <tbody>
-          ${nilaiList.length === 0 ? `<tr><td colspan="10" class="p-4 text-center text-slate-400">Belum ada data nilai siswa.</td></tr>` :
-            nilaiList.map(n => `
-              <tr class="border-b hover:bg-slate-50">
-                <td class="p-3 font-semibold">${n.siswa ? n.siswa.nama_lengkap : '-'}</td>
-                <td class="p-3">${n.siswa ? n.siswa.agama : '-'}</td>
-                <td class="p-3">${n.mata_pelajaran}</td>
-                <td class="p-3 text-center">${n.tp1}</td>
-                <td class="p-3 text-center">${n.tp2}</td>
-                <td class="p-3 text-center">${n.tp3}</td>
-                <td class="p-3 text-center">${n.sumatif_lm}</td>
-                <td class="p-3 text-center">${n.sas}</td>
-                <td class="p-3 text-center font-bold text-emerald-700">${n.nilai_akhir}</td>
-                <td class="p-3 text-right space-x-2 no-print">
-                  <button onclick='editNilai(${JSON.stringify(n)})' class="text-blue-600 hover:underline font-semibold">Edit</button>
-                  <button onclick="deleteRecord('nilai_siswa', '${n.id}')" class="text-rose-600 hover:underline font-semibold">Hapus</button>
-                </td>
-              </tr>
-            `).join('')}
-        </tbody>
-      </table>
-    </div>
-  `;
-}
-
-async function addNilai(e, kelas, lockedMapel) {
-  e.preventDefault();
-  const mapel = lockedMapel || document.getElementById('n-mapel').value;
-  const { error } = await supabaseClient.from('nilai_siswa').upsert({
-    siswa_id: document.getElementById('n-siswa').value,
-    kelas: kelas,
-    mata_pelajaran: mapel,
-    tp1: Number(document.getElementById('n-tp1').value),
-    tp2: Number(document.getElementById('n-tp2').value),
-    tp3: Number(document.getElementById('n-tp3').value),
-    sumatif_lm: Number(document.getElementById('n-slm').value),
-    sas: Number(document.getElementById('n-sas').value)
-  }, { onConflict: 'siswa_id,mata_pelajaran' });
-
-  if (error) return showToast('Gagal menyimpan nilai: ' + error.message, true);
-  showToast(`Nilai ${mapel} tersimpan`);
-  await navigate(currentTab);
-}
-
-function editNilai(n) {
-  openEditModal(`Edit Nilai — ${n.mata_pelajaran}`, `
-    <div class="grid grid-cols-3 gap-2">
-      <div>
-        <label class="text-xs font-semibold text-slate-600">TP 1</label>
-        <input type="number" id="edit-n-tp1" min="0" max="100" value="${n.tp1}" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs" required />
-      </div>
-      <div>
-        <label class="text-xs font-semibold text-slate-600">TP 2</label>
-        <input type="number" id="edit-n-tp2" min="0" max="100" value="${n.tp2}" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs" required />
-      </div>
-      <div>
-        <label class="text-xs font-semibold text-slate-600">TP 3</label>
-        <input type="number" id="edit-n-tp3" min="0" max="100" value="${n.tp3}" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs" required />
-      </div>
-    </div>
-    <div class="grid grid-cols-2 gap-2">
-      <div>
-        <label class="text-xs font-semibold text-slate-600">Sumatif Lingkup Materi</label>
-        <input type="number" id="edit-n-slm" min="0" max="100" value="${n.sumatif_lm}" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs" required />
-      </div>
-      <div>
-        <label class="text-xs font-semibold text-slate-600">SAS</label>
-        <input type="number" id="edit-n-sas" min="0" max="100" value="${n.sas}" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs" required />
-      </div>
-    </div>
-  `, async () => {
-    await supabaseClient.from('nilai_siswa').update({
-      tp1: Number(document.getElementById('edit-n-tp1').value),
-      tp2: Number(document.getElementById('edit-n-tp2').value),
-      tp3: Number(document.getElementById('edit-n-tp3').value),
-      sumatif_lm: Number(document.getElementById('edit-n-slm').value),
-      sas: Number(document.getElementById('edit-n-sas').value)
-    }).eq('id', n.id);
-    closeEditModal();
-    showToast('Nilai siswa diperbarui');
-    await navigate(currentTab);
-  });
-}
-
-function exportNilaiExcel(prefix) {
-  const table = document.getElementById('tabel-nilai-export');
-  const wb = XLSX.utils.table_to_book(table, { sheet: 'Daftar Nilai' });
-  XLSX.writeFile(wb, `Nilai_${prefix}.xlsx`);
 }
 
 lucide.createIcons();
