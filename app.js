@@ -35,6 +35,9 @@ let mutasiBulanFilter = '';
 // State Filter Surat Masuk / Keluar
 let suratJenisFilter = 'ALL'; // 'ALL' | 'Surat Masuk' | 'Surat Keluar'
 
+// State Kenaikan Kelas & Kelulusan (Akhir Semester 2)
+let kenaikanKelasFilter = 'ALL'; // 'ALL' | '1'..'6'
+
 // Cache objek untuk menghindari masalah tanda kutip pada atribut HTML
 const itemCache = {};
 
@@ -455,7 +458,7 @@ async function navigate(tabId) {
 
   const titles = {
     dashboard: ['Dashboard Utama', 'Ringkasan data sekolah secara real-time'],
-    master_data: ['Data Master, Serah Terima KS & Akun Guru', 'Kelola profil Kepala Sekolah, serah terima jabatan, buat akun login Guru, data Siswa, dan Komite'],
+    master_data: ['Data Master, Serah Terima KS & Akun Guru', 'Kelola profil Kepala Sekolah, serah terima jabatan, buat akun login Guru, data Siswa, kenaikan kelas/kelulusan, dan Komite'],
     pekerjaan_ks: ['Pekerjaan Kepala Sekolah (RKT, RKJM, RKJP, ARKAS, Visi-Misi)', 'Dokumentasi perencanaan sekolah dalam bentuk uraian teks maupun tautan Google Drive'],
     surat_sekolah: ['Administrasi Surat Masuk & Surat Keluar', 'Buku agenda persuratan sekolah, arsip Google Drive, dan cetak laporan agenda'],
     supervisi_guru: ['Supervisi Akademik Guru', 'Instrumen penilaian perencanaan, pelaksanaan, dan asesmen guru'],
@@ -638,7 +641,7 @@ async function renderDashboard(el) {
 }
 
 // =========================================================================
-// 6. DATA MASTER, SERAH TERIMA JABATAN KS & PEMBUATAN AKUN GURU
+// 6. DATA MASTER, SERAH TERIMA JABATAN KS, AKUN GURU & KENAIKAN KELAS
 // =========================================================================
 async function renderMasterData(el) {
   const [{ data: ksList }, { data: guruList }, { data: komiteList }, { data: siswaList }] = await Promise.all([
@@ -649,11 +652,26 @@ async function renderMasterData(el) {
   ]);
 
   const ks = (ksList && ksList[0]) || { id: null, nama_lengkap: '', nip: '', pangkat_golongan: '', periode_menjabat: '', no_hp: '' };
-  const guruDenganAkun = (guruList || []).filter(g => g.user_id);
+  const guruArr = guruList || [];
+  const siswaArr = siswaList || [];
+  const guruDenganAkun = guruArr.filter(g => g.user_id);
 
-  (guruList || []).forEach(g => itemCache[`guru_${g.id}`] = g);
+  const waliByKelas = {};
+  guruArr.forEach(g => {
+    if (g.jenis_guru === 'wali_kelas' && g.kelas_ampu) {
+      waliByKelas[Number(g.kelas_ampu)] = g.nama_lengkap;
+    }
+  });
+
+  guruArr.forEach(g => itemCache[`guru_${g.id}`] = g);
   (komiteList || []).forEach(k => itemCache[`komite_${k.id}`] = k);
-  (siswaList || []).forEach(s => itemCache[`siswa_${s.id}`] = s);
+  siswaArr.forEach(s => itemCache[`siswa_${s.id}`] = s);
+
+  const siswaKenaikan = kenaikanKelasFilter === 'ALL'
+    ? siswaArr
+    : siswaArr.filter(s => Number(s.kelas) === Number(kenaikanKelasFilter));
+
+  window._kenaikanSiswaList = siswaKenaikan;
 
   el.innerHTML = `
     <!-- 1. PROFIL KEPALA SEKOLAH -->
@@ -770,8 +788,8 @@ async function renderMasterData(el) {
             </tr>
           </thead>
           <tbody>
-            ${(guruList || []).length === 0 ? `<tr><td colspan="5" class="p-4 text-center text-slate-400">Belum ada data guru.</td></tr>` :
-              guruList.map(g => {
+            ${guruArr.length === 0 ? `<tr><td colspan="5" class="p-4 text-center text-slate-400">Belum ada data guru.</td></tr>` :
+              guruArr.map(g => {
                 const tugas = g.jenis_guru === 'wali_kelas' ? `Wali Kelas ${g.kelas_ampu}` : g.mapel_ampu;
                 return `
                   <tr class="border-b hover:bg-slate-50">
@@ -851,8 +869,8 @@ async function renderMasterData(el) {
             </tr>
           </thead>
           <tbody>
-            ${(siswaList || []).length === 0 ? `<tr><td colspan="9" class="p-4 text-center text-slate-400">Belum ada data murid.</td></tr>` :
-              siswaList.map(s => `
+            ${siswaArr.length === 0 ? `<tr><td colspan="9" class="p-4 text-center text-slate-400">Belum ada data murid.</td></tr>` :
+              siswaArr.map(s => `
                 <tr class="border-b hover:bg-slate-50">
                   <td class="p-3">${escapeHtml(s.nisn)}</td>
                   <td class="p-3 font-semibold">${escapeHtml(s.nama_lengkap)}</td>
@@ -872,7 +890,190 @@ async function renderMasterData(el) {
         </table>
       </div>
     </div>
+
+    <!-- 5. PROSES KENAIKAN KELAS (KELAS 1-5) & KELULUSAN (KELAS 6) AKHIR SEMESTER 2 -->
+    <div class="bg-emerald-50/50 p-6 rounded-xl border border-emerald-200 shadow-sm">
+      <div class="flex flex-wrap items-start justify-between gap-3 mb-4">
+        <div class="flex items-start gap-3">
+          <div class="p-2 bg-emerald-100 text-emerald-800 rounded-lg shrink-0">
+            <i data-lucide="graduation-cap" class="w-5 h-5"></i>
+          </div>
+          <div>
+            <h3 class="text-base font-bold text-slate-800">5. Proses Kenaikan Kelas (Kelas 1–5) & Kelulusan (Kelas 6) — Akhir Semester 2</h3>
+            <p class="text-xs text-slate-600 mt-0.5">
+              Murid <b>Kelas 1–5</b> yang diproses otomatis pindah ke kelas berikutnya sesuai <b>Wali Kelas</b> tujuan tanpa impor ulang, sedangkan murid <b>Kelas 6</b> yang lulus otomatis dihapus dari daftar siswa aktif.
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <div class="bg-white p-4 rounded-xl border border-emerald-200 mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="text-xs font-bold text-slate-700">Filter Kelas:</span>
+          <select onchange="kenaikanKelasFilter = this.value; navigate('master_data')" class="px-3 py-1.5 border rounded-lg text-xs font-semibold bg-slate-50">
+            <option value="ALL" ${kenaikanKelasFilter === 'ALL' ? 'selected' : ''}>Semua Kelas (1–6)</option>
+            ${[1,2,3,4,5,6].map(k => `<option value="${k}" ${kenaikanKelasFilter === String(k) ? 'selected' : ''}>Kelas ${k}</option>`).join('')}
+          </select>
+          <button type="button" onclick="setAksiMassalKenaikan('AUTO')" class="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold">
+            Set Semua: Naik Kelas / Lulus
+          </button>
+          <button type="button" onclick="setAksiMassalKenaikan('TINGGAL')" class="px-3 py-1.5 bg-amber-100 hover:bg-amber-200 text-amber-800 rounded-lg text-xs font-semibold">
+            Set Semua: Tinggal Kelas
+          </button>
+        </div>
+
+        <button type="button" id="btn-proses-kenaikan" onclick="prosesKenaikanKelasDanKelulusan()"
+          class="inline-flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-lg text-xs font-bold shadow transition">
+          <i data-lucide="check-circle-2" class="w-4 h-4"></i> Proses Kenaikan Kelas & Kelulusan Terpilih
+        </button>
+      </div>
+
+      <div class="overflow-x-auto bg-white rounded-xl border border-slate-200">
+        <table class="w-full text-left border-collapse text-xs">
+          <thead>
+            <tr class="bg-slate-100 text-slate-700 border-b">
+              <th class="p-3 w-10 text-center">
+                <input type="checkbox" id="chk-all-kenaikan" checked onchange="toggleAllKenaikanCheckboxes(this.checked)" />
+              </th>
+              <th class="p-3">NISN</th>
+              <th class="p-3">Nama Murid</th>
+              <th class="p-3 text-center">Kelas Saat Ini</th>
+              <th class="p-3">Tujuan / Wali Kelas Baru</th>
+              <th class="p-3 w-48">Keputusan Akhir Sem. 2</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${siswaKenaikan.length === 0 ? `<tr><td colspan="6" class="p-4 text-center text-slate-400">Tidak ada data murid pada filter kelas ini.</td></tr>` :
+              siswaKenaikan.map(s => {
+                const klsNum = Number(s.kelas);
+                const isKelas6 = klsNum === 6;
+                const nextKelas = klsNum + 1;
+                const waliTujuan = isKelas6
+                  ? '<span class="text-rose-700 font-semibold">Lulus (Dihapus dari Siswa Aktif)</span>'
+                  : `Kelas <b>${nextKelas}</b> — Wali: <b>${escapeHtml(waliByKelas[nextKelas] || 'Belum Diatur')}</b>`;
+
+                return `
+                  <tr class="border-b hover:bg-slate-50">
+                    <td class="p-3 text-center">
+                      <input type="checkbox" class="chk-siswa-kenaikan" value="${s.id}" checked />
+                    </td>
+                    <td class="p-3">${escapeHtml(s.nisn)}</td>
+                    <td class="p-3 font-semibold">${escapeHtml(s.nama_lengkap)}</td>
+                    <td class="p-3 text-center"><span class="px-2 py-0.5 bg-slate-200 rounded font-bold">Kelas ${klsNum}</span></td>
+                    <td class="p-3">${waliTujuan}</td>
+                    <td class="p-3">
+                      <select id="aksi-kenaikan-${s.id}" class="aksi-kenaikan-select px-2.5 py-1.5 border rounded-lg text-xs font-semibold ${isKelas6 ? 'bg-rose-50 text-rose-800 border-rose-200' : 'bg-emerald-50 text-emerald-800 border-emerald-200'}">
+                        ${isKelas6
+                          ? `<option value="LULUS" selected>Lulus (Hapus Data)</option>
+                             <option value="TINGGAL">Tinggal di Kelas 6</option>`
+                          : `<option value="NAIK" selected>Naik ke Kelas ${nextKelas}</option>
+                             <option value="TINGGAL">Tinggal di Kelas ${klsNum}</option>`
+                        }
+                      </select>
+                    </td>
+                  </tr>
+                `;
+              }).join('')}
+          </tbody>
+        </table>
+      </div>
+    </div>
   `;
+}
+
+function toggleAllKenaikanCheckboxes(checked) {
+  document.querySelectorAll('input.chk-siswa-kenaikan').forEach(chk => {
+    chk.checked = checked;
+  });
+}
+
+function setAksiMassalKenaikan(mode) {
+  document.querySelectorAll('select.aksi-kenaikan-select').forEach(sel => {
+    if (mode === 'TINGGAL') {
+      sel.value = 'TINGGAL';
+    } else {
+      const hasLulus = Array.from(sel.options).some(o => o.value === 'LULUS');
+      sel.value = hasLulus ? 'LULUS' : 'NAIK';
+    }
+  });
+}
+
+async function prosesKenaikanKelasDanKelulusan() {
+  const list = window._kenaikanSiswaList || [];
+  const selectedIds = Array.from(document.querySelectorAll('input.chk-siswa-kenaikan:checked')).map(c => c.value);
+
+  if (selectedIds.length === 0) {
+    return showToast('Pilih minimal satu murid terlebih dahulu.', true);
+  }
+
+  let countNaik = 0;
+  let countLulus = 0;
+  let countTinggal = 0;
+
+  const toPromote = [];
+  const toGraduateIds = [];
+
+  for (const id of selectedIds) {
+    const s = list.find(item => String(item.id) === String(id)) || itemCache[`siswa_${id}`];
+    if (!s) continue;
+    const sel = document.getElementById(`aksi-kenaikan-${id}`);
+    const aksi = sel ? sel.value : (Number(s.kelas) === 6 ? 'LULUS' : 'NAIK');
+
+    if (aksi === 'TINGGAL') {
+      countTinggal++;
+    } else if (aksi === 'LULUS' || Number(s.kelas) === 6) {
+      countLulus++;
+      toGraduateIds.push(s.id);
+    } else {
+      countNaik++;
+      toPromote.push({ id: s.id, nextKelas: Number(s.kelas) + 1 });
+    }
+  }
+
+  const ringkasan = [
+    `• Murid Naik Kelas (otomatis pindah ke kelas & Wali Kelas baru): ${countNaik} murid`,
+    `• Murid Kelas 6 Lulus (otomatis dihapus dari aplikasi): ${countLulus} murid`,
+    `• Murid Tinggal Kelas (tetap di kelas saat ini): ${countTinggal} murid`
+  ].join('\n');
+
+  if (!confirm(`KONFIRMASI PROSES AKHIR SEMESTER 2:\n\n${ringkasan}\n\nData murid lulus akan dihapus permanen dari daftar siswa aktif. Lanjutkan?`)) {
+    return;
+  }
+
+  const btn = document.getElementById('btn-proses-kenaikan');
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = 'Memproses Kenaikan & Kelulusan...';
+  }
+
+  try {
+    for (const item of toPromote) {
+      const { error } = await supabaseClient
+        .from('siswa')
+        .update({ kelas: item.nextKelas })
+        .eq('id', item.id);
+      if (error) throw error;
+    }
+
+    if (toGraduateIds.length > 0) {
+      await supabaseClient.from('presensi_siswa').delete().in('siswa_id', toGraduateIds);
+      await supabaseClient.from('nilai_semester').delete().in('siswa_id', toGraduateIds);
+      const { error: delErr } = await supabaseClient
+        .from('siswa')
+        .delete()
+        .in('id', toGraduateIds);
+      if (delErr) throw delErr;
+    }
+
+    showToast(`Selesai! Naik kelas: ${countNaik}, Lulus (dihapus): ${countLulus}, Tinggal kelas: ${countTinggal}.`);
+    await navigate('master_data');
+  } catch (err) {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = 'Proses Kenaikan Kelas & Kelulusan Terpilih';
+    }
+    showToast('Gagal memproses kenaikan kelas/kelulusan: ' + err.message, true);
+  }
 }
 
 // =========================================================================
@@ -1807,7 +2008,6 @@ async function renderMonitoringGuru(el) {
       </div>
     </div>
 
-    <!-- 1. PEMERIKSAAN JURNAL MENGAJAR HARIAN GURU -->
     <div class="bg-white p-6 rounded-xl border border-slate-200 shadow-sm overflow-x-auto">
       <div class="flex justify-between items-center mb-3">
         <h3 class="text-sm font-bold text-slate-800">1. Pemeriksaan Jurnal Mengajar Harian Guru</h3>
@@ -1861,7 +2061,6 @@ async function renderMonitoringGuru(el) {
       </table>
     </div>
 
-    <!-- 2. PERANGKAT PEMBELAJARAN GURU -->
     <div class="bg-white p-6 rounded-xl border border-slate-200 shadow-sm overflow-x-auto">
       <h3 class="text-sm font-bold text-slate-800 mb-3">2. Perangkat Pembelajaran Guru (Google Drive)</h3>
       <table class="w-full text-left border-collapse text-xs">
@@ -1899,7 +2098,6 @@ async function renderMonitoringGuru(el) {
       </table>
     </div>
 
-    <!-- 3. REKAPITULASI NILAI SEMESTER SISWA -->
     <div class="bg-white p-6 rounded-xl border border-slate-200 shadow-sm overflow-x-auto">
       <h3 class="text-sm font-bold text-slate-800 mb-3">3. Rekapitulasi Nilai Semester Siswa</h3>
       <table class="w-full text-left border-collapse text-xs">
@@ -3963,79 +4161,85 @@ async function renderPerangkatKelas(el, kelas) {
   el.innerHTML = `
     <div class="bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
       <h3 class="text-sm font-bold text-slate-800 mb-3">Unggah Link Google Drive Perangkat Pembelajaran (Kelas ${kelas})</h3>
-      <form onsubmit="addPerangkat(event, ${kelas}, null)" class="grid grid-cols-1 md:grid-cols-5 gap-3 bg-slate-50 p-4 rounded-xl">
-        <select id="pp-jenis" class="px-3 py-2 border rounded-lg text-xs font-semibold">
+      <form onsubmit="addPerangkat(event, ${kelas}, null)" class="grid grid-cols-1 md:grid-cols-4 gap-3 bg-slate-50 p-4 rounded-xl">
+        <select id="pk-jenis" class="px-3 py-2 border rounded-lg text-xs" required>
           <option value="Modul Ajar / RPP">Modul Ajar / RPP</option>
-          <option value="TP / ATP">TP / ATP</option>
+          <option value="ATP & TP">ATP & TP</option>
           <option value="Prota & Promes">Prota & Promes</option>
-          <option value="KKTP">KKTP (Kriteria Ketercapaian TP)</option>
+          <option value="KKTP">KKTP</option>
+          <option value="LKPD & Bahan Ajar">LKPD & Bahan Ajar</option>
         </select>
-        <input id="pp-mapel" placeholder="Mata Pelajaran" class="px-3 py-2 border rounded-lg text-xs" required />
-        <input id="pp-sem" value="2026/2027" class="px-3 py-2 border rounded-lg text-xs" required />
-        <input type="url" id="pp-link" placeholder="https://drive.google.com/..." class="px-3 py-2 border rounded-lg text-xs" required />
-        <button type="submit" class="bg-emerald-600 text-white rounded-lg text-xs font-semibold py-2">+ Kirim ke KS</button>
+        <input id="pk-mapel" placeholder="Mata Pelajaran (mis: Matematika)" class="px-3 py-2 border rounded-lg text-xs" required />
+        <input type="url" id="pk-link" placeholder="https://drive.google.com/..." class="px-3 py-2 border rounded-lg text-xs" required />
+        <button type="submit" class="bg-emerald-600 text-white rounded-lg text-xs font-semibold py-2">+ Simpan Tautan</button>
       </form>
     </div>
-    ${renderTablePerangkat(list || [], false)}
-  `;
-}
 
-function renderSelectorKelasMapel() {
-  return `
-    <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-wrap items-center justify-between gap-3">
-      <div class="flex items-center gap-2">
-        <span class="text-xs font-bold text-slate-700">Pilih Jenjang Kelas:</span>
-        <div class="flex gap-1.5">
-          ${[1,2,3,4,5,6].map(k => `
-            <button onclick="selectedMapelKelas = ${k}; navigate('${currentTab}')"
-              class="px-3 py-1.5 rounded-lg text-xs font-bold transition ${selectedMapelKelas === k ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}">
-              Kelas ${k}
-            </button>
-          `).join('')}
-        </div>
-      </div>
-      <span class="text-xs font-semibold px-3 py-1 rounded-full ${currentUser.jenis_guru === 'mapel_agama' ? 'bg-amber-100 text-amber-800' : 'bg-blue-100 text-blue-800'}">
-        ${currentUser.jenis_guru === 'mapel_agama' ? `Filter Otomatis: Khusus Siswa Beragama ${escapeHtml(currentUser.agama)}` : 'Mata Pelajaran: PJOK (Semua Siswa)'}
-      </span>
+    <div class="bg-white p-6 rounded-xl border border-slate-200 shadow-sm overflow-x-auto">
+      <table class="w-full text-left border-collapse text-xs">
+        <thead>
+          <tr class="bg-slate-100 text-slate-600 border-b">
+            <th class="p-3">Jenis Dokumen</th>
+            <th class="p-3">Mapel</th>
+            <th class="p-3">Link Drive</th>
+            <th class="p-3">Status KS</th>
+            <th class="p-3 text-right">Aksi</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${(list || []).length === 0 ? `<tr><td colspan="5" class="p-4 text-center text-slate-400">Belum ada perangkat pembelajaran.</td></tr>` :
+            list.map(p => `
+              <tr class="border-b hover:bg-slate-50">
+                <td class="p-3 font-semibold">${escapeHtml(p.jenis_dokumen)}</td>
+                <td class="p-3">${escapeHtml(p.mata_pelajaran)}</td>
+                <td class="p-3"><a href="${escapeHtml(p.link_drive)}" target="_blank" class="text-blue-600 underline font-semibold">Buka Dokumen</a></td>
+                <td class="p-3"><span class="px-2 py-0.5 rounded font-semibold ${p.status_verifikasi === 'Sudah Diperiksa' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}">${escapeHtml(p.status_verifikasi)}</span></td>
+                <td class="p-3 text-right"><button onclick="deleteRecord('perangkat_pembelajaran', '${p.id}')" class="text-rose-600 hover:underline font-semibold">Hapus</button></td>
+              </tr>
+            `).join('')}
+        </tbody>
+      </table>
     </div>
   `;
 }
 
 async function renderSiswaMapel(el) {
-  let query = supabaseClient.from('siswa').select('*').eq('kelas', selectedMapelKelas).order('nama_lengkap', { ascending: true });
-  if (currentUser.jenis_guru === 'mapel_agama') {
-    query = query.eq('agama', currentUser.agama);
-  }
-  const { data: siswaFiltered } = await query;
+  let query = supabaseClient.from('siswa').select('*').order('kelas', { ascending: true }).order('nama_lengkap', { ascending: true });
+  if (currentUser.jenis_guru === 'mapel_agama') query = query.eq('agama', currentUser.agama);
+  const { data: siswaList } = await query;
 
   el.innerHTML = `
-    ${renderSelectorKelasMapel()}
     <div class="bg-white p-6 rounded-xl border border-slate-200 shadow-sm overflow-x-auto">
       <h3 class="text-sm font-bold text-slate-800 mb-3">
-        Daftar Peserta Didik Kelas ${selectedMapelKelas} — ${escapeHtml(currentUser.mapel)} (${(siswaFiltered || []).length} Siswa)
+        ${currentUser.jenis_guru === 'mapel_agama'
+          ? `Daftar Peserta Didik Beragama ${escapeHtml(currentUser.agama)} (Kelas 1–6)`
+          : 'Daftar Seluruh Peserta Didik (Kelas 1–6)'}
       </h3>
       <table class="w-full text-left border-collapse text-xs">
         <thead>
           <tr class="bg-slate-100 text-slate-600 border-b">
-            <th class="p-3">No</th>
+            <th class="p-3">Kelas</th>
             <th class="p-3">NISN</th>
             <th class="p-3">Nama Lengkap</th>
+            <th class="p-3">Tempat, Tgl Lahir</th>
             <th class="p-3">L/P</th>
             <th class="p-3">Agama</th>
-            <th class="p-3">Kelas</th>
+            <th class="p-3">Nama Orang Tua</th>
+            <th class="p-3">Nomor HP</th>
           </tr>
         </thead>
         <tbody>
-          ${(siswaFiltered || []).length === 0
-            ? `<tr><td colspan="6" class="p-5 text-center text-slate-400">Tidak ada siswa yang sesuai kriteria di Kelas ${selectedMapelKelas}.</td></tr>`
-            : siswaFiltered.map((s, i) => `
+          ${(siswaList || []).length === 0 ? `<tr><td colspan="8" class="p-4 text-center text-slate-400">Tidak ada data siswa yang sesuai.</td></tr>` :
+            siswaList.map(s => `
               <tr class="border-b hover:bg-slate-50">
-                <td class="p-3">${i + 1}</td>
+                <td class="p-3 font-bold">Kelas ${s.kelas}</td>
                 <td class="p-3">${escapeHtml(s.nisn)}</td>
                 <td class="p-3 font-semibold">${escapeHtml(s.nama_lengkap)}</td>
+                <td class="p-3 whitespace-nowrap">${escapeHtml(formatTempatTanggalLahir(s))}</td>
                 <td class="p-3">${escapeHtml(s.jenis_kelamin)}</td>
-                <td class="p-3"><span class="px-2 py-0.5 bg-amber-100 text-amber-800 rounded font-medium">${escapeHtml(s.agama)}</span></td>
-                <td class="p-3">Kelas ${s.kelas}</td>
+                <td class="p-3">${escapeHtml(s.agama)}</td>
+                <td class="p-3">${escapeHtml(s.nama_wali || '-')}</td>
+                <td class="p-3 whitespace-nowrap">${escapeHtml(s.no_hp || '-')}</td>
               </tr>
             `).join('')}
         </tbody>
@@ -4045,64 +4249,47 @@ async function renderSiswaMapel(el) {
 }
 
 async function renderPerangkatMapel(el) {
-  const { data: list } = await supabaseClient
-    .from('perangkat_pembelajaran')
-    .select('*')
-    .eq('mata_pelajaran', currentUser.mapel)
-    .order('kelas', { ascending: true });
+  const { data: list } = await supabaseClient.from('perangkat_pembelajaran').select('*').eq('mata_pelajaran', currentUser.mapel).order('kelas', { ascending: true });
 
   el.innerHTML = `
     <div class="bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
-      <h3 class="text-sm font-bold text-slate-800 mb-3">Unggah Link Google Drive Perangkat Ajar — ${escapeHtml(currentUser.mapel)}</h3>
-      <form onsubmit="addPerangkat(event, null, '${escapeHtml(currentUser.mapel)}')" class="grid grid-cols-1 md:grid-cols-5 gap-3 bg-slate-50 p-4 rounded-xl">
-        <select id="pp-kelas-mapel" class="px-3 py-2 border rounded-lg text-xs font-semibold" required>
-          ${[1,2,3,4,5,6].map(k => `<option value="${k}">Untuk Kelas ${k}</option>`).join('')}
+      <h3 class="text-sm font-bold text-slate-800 mb-3">Unggah Perangkat Ajar ${escapeHtml(currentUser.mapel)} (Google Drive)</h3>
+      <form onsubmit="addPerangkat(event, null, '${escapeHtml(currentUser.mapel)}')" class="grid grid-cols-1 md:grid-cols-4 gap-3 bg-slate-50 p-4 rounded-xl">
+        <select id="pk-kelas" class="px-3 py-2 border rounded-lg text-xs" required>
+          ${[1,2,3,4,5,6].map(k => `<option value="${k}">Kelas ${k}</option>`).join('')}
         </select>
-        <select id="pp-jenis" class="px-3 py-2 border rounded-lg text-xs font-semibold">
+        <select id="pk-jenis" class="px-3 py-2 border rounded-lg text-xs" required>
           <option value="Modul Ajar / RPP">Modul Ajar / RPP</option>
-          <option value="TP / ATP">TP / ATP</option>
+          <option value="ATP & TP">ATP & TP</option>
           <option value="Prota & Promes">Prota & Promes</option>
-          <option value="KKTP">KKTP (Kriteria Ketercapaian TP)</option>
+          <option value="KKTP">KKTP</option>
+          <option value="LKPD & Bahan Ajar">LKPD & Bahan Ajar</option>
         </select>
-        <input id="pp-sem" value="2026/2027" class="px-3 py-2 border rounded-lg text-xs" required />
-        <input type="url" id="pp-link" placeholder="https://drive.google.com/..." class="px-3 py-2 border rounded-lg text-xs" required />
-        <button type="submit" class="bg-emerald-600 text-white rounded-lg text-xs font-semibold py-2">+ Kirim ke KS</button>
+        <input type="url" id="pk-link" placeholder="https://drive.google.com/..." class="px-3 py-2 border rounded-lg text-xs" required />
+        <button type="submit" class="bg-emerald-600 text-white rounded-lg text-xs font-semibold py-2">+ Simpan Tautan</button>
       </form>
     </div>
-    ${renderTablePerangkat(list || [], true)}
-  `;
-}
 
-function renderTablePerangkat(list, showKelasCol = false) {
-  (list || []).forEach(p => itemCache[`pp_${p.id}`] = p);
-  return `
     <div class="bg-white p-6 rounded-xl border border-slate-200 shadow-sm overflow-x-auto">
       <table class="w-full text-left border-collapse text-xs">
         <thead>
           <tr class="bg-slate-100 text-slate-600 border-b">
-            ${showKelasCol ? '<th class="p-3">Kelas</th>' : ''}
+            <th class="p-3">Kelas</th>
             <th class="p-3">Jenis Dokumen</th>
-            <th class="p-3">Mata Pelajaran</th>
-            <th class="p-3">Tahun Ajaran</th>
-            <th class="p-3">Link Google Drive</th>
+            <th class="p-3">Link Drive</th>
             <th class="p-3">Status KS</th>
             <th class="p-3 text-right">Aksi</th>
           </tr>
         </thead>
         <tbody>
-          ${list.length === 0 ? `<tr><td colspan="7" class="p-4 text-center text-slate-400">Belum ada perangkat pembelajaran yang diunggah.</td></tr>` :
+          ${(list || []).length === 0 ? `<tr><td colspan="5" class="p-4 text-center text-slate-400">Belum ada perangkat ajar ${escapeHtml(currentUser.mapel)}.</td></tr>` :
             list.map(p => `
               <tr class="border-b hover:bg-slate-50">
-                ${showKelasCol ? `<td class="p-3 font-bold">Kelas ${p.kelas}</td>` : ''}
+                <td class="p-3 font-bold">Kelas ${p.kelas}</td>
                 <td class="p-3 font-semibold">${escapeHtml(p.jenis_dokumen)}</td>
-                <td class="p-3">${escapeHtml(p.mata_pelajaran)}</td>
-                <td class="p-3">${escapeHtml(p.semester_ta)}</td>
-                <td class="p-3"><a href="${escapeHtml(p.link_drive)}" target="_blank" class="text-blue-600 underline font-semibold">Lihat Tautan Drive</a></td>
-                <td class="p-3"><span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-semibold">${escapeHtml(p.status_verifikasi)}</span></td>
-                <td class="p-3 text-right space-x-2">
-                  <button onclick="editPerangkat('${p.id}')" class="text-blue-600 hover:underline font-semibold">Edit</button>
-                  <button onclick="deleteRecord('perangkat_pembelajaran', '${p.id}')" class="text-rose-600 hover:underline font-semibold">Hapus</button>
-                </td>
+                <td class="p-3"><a href="${escapeHtml(p.link_drive)}" target="_blank" class="text-blue-600 underline font-semibold">Buka Dokumen</a></td>
+                <td class="p-3"><span class="px-2 py-0.5 rounded font-semibold ${p.status_verifikasi === 'Sudah Diperiksa' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}">${escapeHtml(p.status_verifikasi)}</span></td>
+                <td class="p-3 text-right"><button onclick="deleteRecord('perangkat_pembelajaran', '${p.id}')" class="text-rose-600 hover:underline font-semibold">Hapus</button></td>
               </tr>
             `).join('')}
         </tbody>
@@ -4113,60 +4300,16 @@ function renderTablePerangkat(list, showKelasCol = false) {
 
 async function addPerangkat(e, lockedKelas, lockedMapel) {
   e.preventDefault();
-  const kelas = lockedKelas || parseInt(document.getElementById('pp-kelas-mapel').value);
-  const mapel = lockedMapel || document.getElementById('pp-mapel').value;
-
+  const kelas = lockedKelas || parseInt(document.getElementById('pk-kelas').value);
+  const mapel = lockedMapel || document.getElementById('pk-mapel').value;
   const { error } = await supabaseClient.from('perangkat_pembelajaran').insert({
-    guru_nama: currentUser.name,
-    kelas: kelas,
-    jenis_dokumen: document.getElementById('pp-jenis').value,
+    kelas,
     mata_pelajaran: mapel,
-    semester_ta: document.getElementById('pp-sem').value,
-    link_drive: document.getElementById('pp-link').value
+    jenis_dokumen: document.getElementById('pk-jenis').value,
+    link_drive: document.getElementById('pk-link').value,
+    guru_nama: currentUser.name
   });
   if (error) return showToast('Gagal menyimpan perangkat: ' + error.message, true);
-  showToast('Perangkat pembelajaran berhasil dikirim ke Kepala Sekolah');
+  showToast('Tautan perangkat pembelajaran tersimpan');
   await navigate(currentTab);
 }
-
-function editPerangkat(id) {
-  const p = itemCache[`pp_${id}`];
-  if (!p) return;
-  openEditModal('Edit Tautan Perangkat Pembelajaran', `
-    <div>
-      <label class="text-xs font-semibold text-slate-600">Jenis Dokumen</label>
-      <select id="edit-pp-jenis" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs">
-        <option value="Modul Ajar / RPP" ${p.jenis_dokumen === 'Modul Ajar / RPP' ? 'selected' : ''}>Modul Ajar / RPP</option>
-        <option value="TP / ATP" ${p.jenis_dokumen === 'TP / ATP' ? 'selected' : ''}>TP / ATP</option>
-        <option value="Prota & Promes" ${p.jenis_dokumen === 'Prota & Promes' ? 'selected' : ''}>Prota & Promes</option>
-        <option value="KKTP" ${p.jenis_dokumen === 'KKTP' ? 'selected' : ''}>KKTP (Kriteria Ketercapaian TP)</option>
-      </select>
-    </div>
-    <div>
-      <label class="text-xs font-semibold text-slate-600">Tahun Ajaran</label>
-      <input id="edit-pp-sem" value="${escapeHtml(p.semester_ta)}" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs" required />
-    </div>
-    <div>
-      <label class="text-xs font-semibold text-slate-600">Link Google Drive</label>
-      <input type="url" id="edit-pp-link" value="${escapeHtml(p.link_drive)}" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs" required />
-    </div>
-  `, async () => {
-    await supabaseClient.from('perangkat_pembelajaran').update({
-      jenis_dokumen: document.getElementById('edit-pp-jenis').value,
-      semester_ta: document.getElementById('edit-pp-sem').value,
-      link_drive: document.getElementById('edit-pp-link').value
-    }).eq('id', p.id);
-    closeEditModal();
-    showToast('Tautan perangkat diperbarui');
-    await navigate(currentTab);
-  });
-}
-
-// =========================================================================
-// 13. INISIALISASI SESI OTOMATIS SAAT HALAMAN DIMUAT ULANG
-// =========================================================================
-supabaseClient.auth.getSession().then(async ({ data: { session } }) => {
-  if (session && session.user) {
-    await loadUserSession(session.user.id);
-  }
-});
