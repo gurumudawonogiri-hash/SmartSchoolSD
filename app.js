@@ -2842,8 +2842,6 @@ function editSiswa(id, allowChangeKelas) {
     await navigate(currentTab);
   });
 }
-  });
-}
 
 // =========================================================================
 // 10B. PRESENSI HARIAN & SUB-MENU MUTASI SISWA (WALI KELAS)
