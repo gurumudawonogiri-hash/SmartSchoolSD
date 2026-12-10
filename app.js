@@ -425,7 +425,6 @@ function renderSidebar() {
       { id: 'nilai_kelas', label: 'Daftar Nilai (Per Semester)', icon: 'award' }
     ];
   } else {
-    // Guru Mapel (PJOK & Agama): Memiliki Jurnal & Daftar Nilai, TANPA Presensi
     menus = [
       { id: 'dashboard', label: `Dashboard ${currentUser.mapel}`, icon: 'layout-dashboard' },
       { id: 'siswa_mapel', label: currentUser.jenis_guru === 'mapel_agama' ? `Siswa (${currentUser.agama})` : 'Daftar Siswa Kelas 1–6', icon: 'users' },
@@ -461,7 +460,7 @@ async function navigate(tabId) {
     surat_sekolah: ['Administrasi Surat Masuk & Surat Keluar', 'Buku agenda persuratan sekolah, arsip Google Drive, dan cetak laporan agenda'],
     supervisi_guru: ['Supervisi Akademik Guru', 'Instrumen penilaian perencanaan, pelaksanaan, dan asesmen guru'],
     monitoring_guru: ['Monitoring Pekerjaan & Jurnal Guru', 'Periksa jurnal harian guru, perangkat ajar Google Drive, dan rekap nilai semester'],
-    siswa_kelas: [`Manajemen Siswa Kelas ${currentUser.kelas}`, 'Tambah, edit, dan hapus data siswa khusus kelas ampuan Anda'],
+    siswa_kelas: [`Manajemen Siswa Kelas ${currentUser.kelas}`, 'Tambah, import Excel, edit, dan hapus data siswa khusus kelas ampuan Anda'],
     presensi_kelas: [`Presensi & Mutasi Siswa Kelas ${currentUser.kelas}`, 'Pencatatan kehadiran harian, rekap bulanan, serta pelaporan mutasi (Agama, L/P, Masuk/Keluar)'],
     jurnal_kelas: [`Jurnal Mengajar Harian — Kelas ${currentUser.kelas}`, 'Catat pelaksanaan pembelajaran harian dan cetak rekap jurnal bulanan'],
     perangkat_kelas: [`Perangkat Pembelajaran Kelas ${currentUser.kelas}`, 'Unggah tautan Google Drive Modul/RPP, TP/ATP, Prota & Promes, serta KKTP'],
@@ -832,7 +831,7 @@ async function renderMasterData(el) {
       </div>
     </div>
 
- <!-- 4. DATA INDUK SELURUH SISWA -->
+    <!-- 4. DATA INDUK SELURUH SISWA -->
     <div class="bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
       <h3 class="text-base font-bold text-slate-800 mb-4">4. Data Induk Seluruh Murid (Kelas 1–6)</h3>
       ${buildFormTambahDanImportSiswaHtml(null)}
@@ -2331,7 +2330,6 @@ function normalizeAgama(val) {
 function parseDateToIso(rawVal) {
   if (rawVal === null || rawVal === undefined || rawVal === '') return '';
 
-  // Jika Excel menyimpan tanggal sebagai nomor seri (serial date)
   if (typeof rawVal === 'number' && rawVal > 10000) {
     const utcDays = Math.floor(rawVal - 25569);
     const dateObj = new Date(utcDays * 86400 * 1000);
@@ -2343,13 +2341,11 @@ function parseDateToIso(rawVal) {
   const str = String(rawVal).trim();
   if (/^\d{4}-\d{2}-\d{2}$/.test(str)) return str;
 
-  // Format DD/MM/YYYY atau DD-MM-YYYY
   const dmy = str.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
   if (dmy) {
     return `${dmy[3]}-${dmy[2].padStart(2, '0')}-${dmy[1].padStart(2, '0')}`;
   }
 
-  // Format teks bulan Indonesia: "12 Mei 2015"
   const bulanMap = {
     januari: '01', jan: '01',
     februari: '02', feb: '02',
@@ -2496,14 +2492,16 @@ function renderPreviewImportSiswa(lockedKelas) {
     return;
   }
 
+  const argKelas = lockedKelas ? lockedKelas : 'null';
+
   container.innerHTML = `
     <div class="mt-4 border border-emerald-200 bg-emerald-50/40 rounded-xl p-4">
       <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
         <span class="text-xs font-bold text-emerald-900">Pratinjau Hasil Baca Excel: ${rows.length} Murid Siap Diimpor</span>
         <div class="flex gap-2">
-          <button type="button" onclick="window._pendingImportSiswa = []; renderPreviewImportSiswa(${lockedKelas});"
+          <button type="button" onclick="window._pendingImportSiswa = []; renderPreviewImportSiswa(${argKelas});"
             class="px-3 py-1.5 bg-slate-200 hover:bg-slate-300 text-slate-700 rounded-lg text-xs font-semibold">Batal</button>
-          <button type="button" id="btn-confirm-import-siswa" onclick="simpanImportExcelSiswa(${lockedKelas})"
+          <button type="button" id="btn-confirm-import-siswa" onclick="simpanImportExcelSiswa(${argKelas})"
             class="px-4 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold shadow">
             Simpan ${rows.length} Murid ke Database
           </button>
@@ -2571,14 +2569,41 @@ async function simpanImportExcelSiswa(lockedKelas) {
 
 function buildFormTambahDanImportSiswaHtml(lockedKelas) {
   const isSuperAdmin = !lockedKelas;
+  const argKelas = lockedKelas ? lockedKelas : 'null';
+
+  const fieldKelasManual = isSuperAdmin
+    ? `<div>
+        <label class="text-[11px] font-semibold text-slate-600">Kelas</label>
+        <select id="s-kelas" class="w-full mt-0.5 px-3 py-2 border bg-white rounded-lg text-xs font-semibold" required>
+          <option value="1">Kelas 1</option>
+          <option value="2">Kelas 2</option>
+          <option value="3">Kelas 3</option>
+          <option value="4">Kelas 4</option>
+          <option value="5">Kelas 5</option>
+          <option value="6">Kelas 6</option>
+        </select>
+      </div>`
+    : '';
+
+  const filterKelasExcel = isSuperAdmin
+    ? `<div class="flex items-center gap-1.5">
+        <span class="text-[11px] font-semibold text-slate-600">Kelas Default:</span>
+        <select id="import-default-kelas" class="px-2.5 py-1.5 border bg-white rounded-lg text-xs font-semibold">
+          <option value="1">Kelas 1</option>
+          <option value="2">Kelas 2</option>
+          <option value="3">Kelas 3</option>
+          <option value="4">Kelas 4</option>
+          <option value="5">Kelas 5</option>
+          <option value="6">Kelas 6</option>
+        </select>
+      </div>`
+    : '';
+
   return `
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-5">
-      <!-- PANEL 1: INPUT MANUAL -->
       <div class="bg-slate-50 p-4 rounded-xl border border-slate-200">
-        <h4 class="text-xs font-bold text-slate-800 uppercase tracking-wide mb-3 flex items-center gap-1.5">
-          <i data-lucide="user-plus" class="w-4 h-4 text-emerald-600"></i> Cara 1: Input Data Murid Secara Manual
-        </h4>
-        <form onsubmit="addSiswa(event, ${lockedKelas || 'null'})" class="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+        <h4 class="text-xs font-bold text-slate-800 uppercase tracking-wide mb-3">Cara 1: Input Data Murid Secara Manual</h4>
+        <form onsubmit="addSiswa(event, ${argKelas})" class="grid grid-cols-1 md:grid-cols-2 gap-2.5">
           <div>
             <label class="text-[11px] font-semibold text-slate-600">NISN</label>
             <input id="s-nisn" placeholder="NISN Murid" class="w-full mt-0.5 px-3 py-2 border bg-white rounded-lg text-xs" required />
@@ -2605,26 +2630,19 @@ function buildFormTambahDanImportSiswaHtml(lockedKelas) {
           <div>
             <label class="text-[11px] font-semibold text-slate-600">Agama</label>
             <select id="s-agama" class="w-full mt-0.5 px-3 py-2 border bg-white rounded-lg text-xs font-semibold">
-              ${DAFTAR_AGAMA.map(a => `<option value="${a}">${a}</option>`).join('')}
+              <option value="Islam">Islam</option>
+              <option value="Kristen">Kristen</option>
+              <option value="Katolik">Katolik</option>
+              <option value="Hindu">Hindu</option>
+              <option value="Buddha">Buddha</option>
+              <option value="Khonghucu">Khonghucu</option>
             </select>
           </div>
-          ${isSuperAdmin ? `
-            <div>
-              <label class="text-[11px] font-semibold text-slate-600">Kelas</label>
-              <select id="s-kelas" class="w-full mt-0.5 px-3 py-2 border bg-white rounded-lg text-xs font-semibold" required>
-                ${[1,2,3,4,5,6].map(k => `<option value="${k}">Kelas ${k}</option>`).join('')}
-              </select>
-            </div>
-            <div>
-              <label class="text-[11px] font-semibold text-slate-600">Nama Orang Tua / Wali</label>
-              <input id="s-wali" placeholder="Nama Ayah / Ibu / Wali" class="w-full mt-0.5 px-3 py-2 border bg-white rounded-lg text-xs" required />
-            </div>
-          ` : `
-            <div class="md:col-span-2">
-              <label class="text-[11px] font-semibold text-slate-600">Nama Orang Tua / Wali</label>
-              <input id="s-wali" placeholder="Nama Ayah / Ibu / Wali" class="w-full mt-0.5 px-3 py-2 border bg-white rounded-lg text-xs" required />
-            </div>
-          `}
+          ${fieldKelasManual}
+          <div>
+            <label class="text-[11px] font-semibold text-slate-600">Nama Orang Tua / Wali</label>
+            <input id="s-wali" placeholder="Nama Ayah / Ibu / Wali" class="w-full mt-0.5 px-3 py-2 border bg-white rounded-lg text-xs" required />
+          </div>
           <div class="md:col-span-2">
             <label class="text-[11px] font-semibold text-slate-600">Alamat Rumah</label>
             <input id="s-alamat" placeholder="Alamat lengkap tempat tinggal murid" class="w-full mt-0.5 px-3 py-2 border bg-white rounded-lg text-xs" required />
@@ -2641,38 +2659,25 @@ function buildFormTambahDanImportSiswaHtml(lockedKelas) {
         </form>
       </div>
 
-      <!-- PANEL 2: IMPORT FILE EXCEL -->
       <div class="bg-blue-50/50 p-4 rounded-xl border border-blue-200 flex flex-col justify-between">
         <div>
-          <h4 class="text-xs font-bold text-slate-800 uppercase tracking-wide mb-2 flex items-center gap-1.5">
-            <i data-lucide="file-spreadsheet" class="w-4 h-4 text-blue-600"></i> Cara 2: Import Massal dari File Excel (.xlsx / .xls / .csv)
-          </h4>
+          <h4 class="text-xs font-bold text-slate-800 uppercase tracking-wide mb-2">Cara 2: Import Massal dari File Excel (.xlsx / .xls / .csv)</h4>
           <p class="text-[11px] text-slate-600 leading-relaxed mb-3">
-            Siapkan file Excel dengan kolom: <b>NISN</b>, <b>Nama</b>, <b>Tempat dan Tanggal Lahir</b> (misal: <i>Wonogiri, 12 Mei 2015</i>), <b>Jenis Kelamin</b> (L/P), <b>Nama Orang Tua</b>, <b>Alamat Rumah</b>, dan <b>Nomor HP</b>.
+            Kolom yang didukung: <b>NISN</b>, <b>Nama</b>, <b>Tempat dan Tanggal Lahir</b>, <b>Jenis Kelamin</b>, <b>Nama Orang Tua</b>, <b>Alamat Rumah</b>, dan <b>Nomor HP</b>.
           </p>
-
           <div class="flex flex-wrap items-center gap-2 mb-3">
-            <button type="button" onclick="downloadTemplateExcelSiswa(${lockedKelas || 'null'})"
-              class="inline-flex items-center gap-1.5 bg-white hover:bg-slate-100 text-blue-700 border border-blue-300 px-3 py-2 rounded-lg text-xs font-semibold shadow-2xs">
-              <i data-lucide="download" class="w-3.5 h-3.5"></i> Unduh Template Excel (.xlsx)
+            <button type="button" onclick="downloadTemplateExcelSiswa(${argKelas})"
+              class="inline-flex items-center gap-1.5 bg-white hover:bg-slate-100 text-blue-700 border border-blue-300 px-3 py-2 rounded-lg text-xs font-semibold">
+              Unduh Template Excel (.xlsx)
             </button>
-            ${isSuperAdmin ? `
-              <div class="flex items-center gap-1.5">
-                <span class="text-[11px] font-semibold text-slate-600">Kelas Default:</span>
-                <select id="import-default-kelas" class="px-2.5 py-1.5 border bg-white rounded-lg text-xs font-semibold">
-                  ${[1,2,3,4,5,6].map(k => `<option value="${k}">Kelas ${k}</option>`).join('')}
-                </select>
-              </div>
-            ` : ''}
+            ${filterKelasExcel}
           </div>
-
           <label class="block border-2 border-dashed border-blue-300 bg-white hover:bg-blue-50/40 rounded-xl p-4 text-center cursor-pointer transition">
             <span class="block text-xs font-bold text-blue-700">Klik untuk Memilih File Excel Data Murid</span>
             <span class="block text-[11px] text-slate-500 mt-0.5">Mendukung format .xlsx, .xls, atau .csv</span>
-            <input type="file" accept=".xlsx,.xls,.csv" onchange="handleExcelSiswaUpload(this, ${lockedKelas || 'null'})" class="hidden" />
+            <input type="file" accept=".xlsx,.xls,.csv" onchange="handleExcelSiswaUpload(this, ${argKelas})" class="hidden" />
           </label>
         </div>
-
         <div id="import-siswa-preview"></div>
       </div>
     </div>
@@ -2988,7 +2993,6 @@ async function renderSubMenuMutasiSiswa(el, kelas, subMenuHtml) {
   el.innerHTML = `
     ${subMenuHtml}
 
-    <!-- FILTER BULAN & TOMBOL CETAK LAPORAN MUTASI -->
     <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-wrap items-center justify-between gap-3">
       <div class="flex items-center gap-2">
         <span class="text-xs font-bold text-slate-700">Bulan Pelaporan Mutasi:</span>
@@ -3001,7 +3005,6 @@ async function renderSubMenuMutasiSiswa(el, kelas, subMenuHtml) {
       </button>
     </div>
 
-    <!-- RINGKASAN KEADAAN MURID BERDASARKAN AGAMA, JENIS KELAMIN & MUTASI -->
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
       <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
         <h3 class="text-sm font-bold text-slate-800 mb-3">1. Keadaan Murid & Rekap Mutasi (${mutasiBulanFilter})</h3>
@@ -3074,7 +3077,6 @@ async function renderSubMenuMutasiSiswa(el, kelas, subMenuHtml) {
       </div>
     </div>
 
-    <!-- FORM PENCATATAN MURID MASUK / KELUAR -->
     <div class="bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
       <h3 class="text-sm font-bold text-slate-800 mb-3">Catat Mutasi Murid (Masuk / Keluar) — Kelas ${kelas}</h3>
       <form onsubmit="addMutasiSiswa(event, ${kelas})" class="grid grid-cols-1 md:grid-cols-4 gap-3 bg-slate-50 p-4 rounded-xl">
@@ -3132,7 +3134,6 @@ async function renderSubMenuMutasiSiswa(el, kelas, subMenuHtml) {
       </form>
     </div>
 
-    <!-- DAFTAR RIWAYAT MUTASI -->
     <div class="bg-white p-6 rounded-xl border border-slate-200 shadow-sm overflow-x-auto">
       <h3 class="text-sm font-bold text-slate-800 mb-3">Riwayat Mutasi Siswa Kelas ${kelas}</h3>
       <table class="w-full text-left border-collapse text-xs">
@@ -3487,7 +3488,6 @@ async function renderDaftarNilaiSemester(el, isWaliKelas) {
   const semesterAktif = nilaiState.semester;
   const taAktif = nilaiState.tahunAjaran;
 
-  // Query siswa (untuk guru agama, filter otomatis sesuai agama)
   let qSiswa = supabaseClient.from('siswa').select('*').eq('kelas', kelasAktif).order('nama_lengkap', { ascending: true });
   if (!isWaliKelas && currentUser.jenis_guru === 'mapel_agama') {
     qSiswa = qSiswa.eq('agama', currentUser.agama);
@@ -3518,13 +3518,11 @@ async function renderDaftarNilaiSemester(el, isWaliKelas) {
 
   tpArr.forEach(t => itemCache[`tp_${t.id}`] = t);
 
-  // Petakan nilai berdasarkan siswa_id
   const nilaiBySiswa = {};
   nilaiArr.forEach(n => {
     nilaiBySiswa[n.siswa_id] = n;
   });
 
-  // Simpan konteks aktif untuk fungsi simpan kolektif & cetak
   window._activeNilaiContext = {
     isWaliKelas,
     kelasAktif,
@@ -3532,11 +3530,11 @@ async function renderDaftarNilaiSemester(el, isWaliKelas) {
     semesterAktif,
     taAktif,
     siswaArr,
-    tpArr
+    tpArr,
+    nilaiBySiswa
   };
 
   el.innerHTML = `
-    <!-- BAR FILTER TAHUN AJARAN, SEMESTER, KELAS & MATA PELAJARAN -->
     <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm grid grid-cols-1 md:grid-cols-4 gap-3">
       <div>
         <label class="text-[11px] font-bold text-slate-600 uppercase">Tahun Pembelajaran</label>
@@ -3576,7 +3574,6 @@ async function renderDaftarNilaiSemester(el, isWaliKelas) {
       `}
     </div>
 
-    <!-- LANGKAH 1: DAFTAR TUJUAN PEMBELAJARAN (TP) PER MAPEL & SEMESTER -->
     <div class="bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
       <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
         <div>
@@ -3627,7 +3624,6 @@ async function renderDaftarNilaiSemester(el, isWaliKelas) {
       `}
     </div>
 
-    <!-- LANGKAH 2: INPUT & REKAP NILAI KOLEKTIF SISWA PER MAPEL -->
     <div class="bg-white p-6 rounded-xl border border-slate-200 shadow-sm overflow-x-auto">
       <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
         <div>
@@ -3855,11 +3851,9 @@ async function cetakDaftarNilaiKolektif() {
   const tpHeaders = ctx.tpArr.map(t => `<th style="padding: 5px; text-align: center; width: 42px;">${escapeHtml(t.kode_tp)}</th>`).join('');
 
   const rowsHtml = ctx.siswaArr.map((s, idx) => {
-    const tpScores = {};
     const tpCells = ctx.tpArr.map(t => {
       const inp = document.querySelector(`input.nilai-tp-input[data-siswa="${s.id}"][data-tp="${t.id}"]`);
       const v = inp && inp.value !== '' ? inp.value : '-';
-      if (v !== '-') tpScores[t.id] = Number(v);
       return `<td style="padding: 5px; text-align: center;">${v}</td>`;
     }).join('');
 
@@ -4130,20 +4124,20 @@ async function addPerangkat(e, lockedKelas, lockedMapel) {
     semester_ta: document.getElementById('pp-sem').value,
     link_drive: document.getElementById('pp-link').value
   });
-  if (error) return showToast('Gagal mengunggah: ' + error.message, true);
-  showToast('Perangkat pembelajaran terkirim');
+  if (error) return showToast('Gagal menyimpan perangkat: ' + error.message, true);
+  showToast('Perangkat pembelajaran berhasil dikirim ke Kepala Sekolah');
   await navigate(currentTab);
 }
 
 function editPerangkat(id) {
   const p = itemCache[`pp_${id}`];
   if (!p) return;
-  openEditModal('Edit Perangkat Pembelajaran', `
+  openEditModal('Edit Tautan Perangkat Pembelajaran', `
     <div>
       <label class="text-xs font-semibold text-slate-600">Jenis Dokumen</label>
-      <select id="edit-pp-jenis" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs font-semibold">
+      <select id="edit-pp-jenis" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs">
         <option value="Modul Ajar / RPP" ${p.jenis_dokumen === 'Modul Ajar / RPP' ? 'selected' : ''}>Modul Ajar / RPP</option>
-        <option value="TP / ATP" ${p.jenis_dokumen === 'TP / ATP' || p.jenis_dokumen === 'ATP' ? 'selected' : ''}>TP / ATP</option>
+        <option value="TP / ATP" ${p.jenis_dokumen === 'TP / ATP' ? 'selected' : ''}>TP / ATP</option>
         <option value="Prota & Promes" ${p.jenis_dokumen === 'Prota & Promes' ? 'selected' : ''}>Prota & Promes</option>
         <option value="KKTP" ${p.jenis_dokumen === 'KKTP' ? 'selected' : ''}>KKTP (Kriteria Ketercapaian TP)</option>
       </select>
@@ -4153,7 +4147,7 @@ function editPerangkat(id) {
       <input id="edit-pp-sem" value="${escapeHtml(p.semester_ta)}" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs" required />
     </div>
     <div>
-      <label class="text-xs font-semibold text-slate-600">URL Link Google Drive</label>
+      <label class="text-xs font-semibold text-slate-600">Link Google Drive</label>
       <input type="url" id="edit-pp-link" value="${escapeHtml(p.link_drive)}" class="w-full mt-1 px-3 py-2 border rounded-lg text-xs" required />
     </div>
   `, async () => {
@@ -4163,9 +4157,16 @@ function editPerangkat(id) {
       link_drive: document.getElementById('edit-pp-link').value
     }).eq('id', p.id);
     closeEditModal();
-    showToast('Perangkat pembelajaran diperbarui');
+    showToast('Tautan perangkat diperbarui');
     await navigate(currentTab);
   });
 }
 
-lucide.createIcons();
+// =========================================================================
+// 13. INISIALISASI SESI OTOMATIS SAAT HALAMAN DIMUAT ULANG
+// =========================================================================
+supabaseClient.auth.getSession().then(async ({ data: { session } }) => {
+  if (session && session.user) {
+    await loadUserSession(session.user.id);
+  }
+});
